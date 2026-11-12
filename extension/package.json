@@ -1,0 +1,62 @@
+{
+  "name": "claude-vscode-bridge",
+  "displayName": "Claude VS Code Bridge",
+  "description": "Exposes VS Code language features (diagnostics, navigation, refactoring) to Claude Code over a local pipe.",
+  "version": "0.1.0",
+  "publisher": "local",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://example.invalid/claude-vscode-bridge"
+  },
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "claudeBridge.showStatus",
+        "title": "Claude Bridge: Show Status"
+      },
+      {
+        "command": "claudeBridge.restart",
+        "title": "Claude Bridge: Restart Server"
+      }
+    ],
+    "configuration": {
+      "title": "Claude Bridge",
+      "properties": {
+        "claudeBridge.requestTimeoutMs": {
+          "type": "number",
+          "default": 15000,
+          "minimum": 1000,
+          "description": "Maximum time a single bridge request may take before it is abandoned."
+        },
+        "claudeBridge.maxResults": {
+          "type": "number",
+          "default": 50,
+          "minimum": 1,
+          "description": "Default cap on results returned per tool call."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "package": "vsce package --no-dependencies --allow-missing-repository --skip-license"
+  },
+  "devDependencies": {
+    "@types/vscode": "~1.100.0",
+    "@vscode/test-electron": "^2.5.2",
+    "@vscode/vsce": "^3.6.0"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "vscode-bridge",
+  "version": "0.1.0",
+  "description": "Use VS Code language servers (diagnostics, navigation, rename, code actions, formatting) instead of tsc/eslint/pyright/grep/sed. Requires the claude-vscode-bridge VS Code extension.",
+  "author": {
+    "name": "claude-vscode-bridge"
+  },
+  "keywords": ["vscode", "lsp", "diagnostics", "refactoring", "python", "csharp", "typescript"]
+}

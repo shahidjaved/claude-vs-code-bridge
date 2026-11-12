@@ -1,0 +1,119 @@
+// Integration tests that run inside VS Code. They talk to the bridge exactly like the MCP server
+// does (discovery file + socket + token), against fixtures/typescript.
+import * as assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import * as path from 'node:path';
+import * as vscode from 'vscode';
+import { callBridge } from '../../../shared/client.ts';
+import { findDiscovery } from '../../../shared/discovery.ts';
+import type { DiscoveryInfo, Method, MethodParams, ToolResult } from '../../../shared/protocol.ts';
+
+type Test = { name: string; fn: () => Promise<void> };
+const tests: Test[] = [];
+const test = (name: string, fn: () => Promise<void>): void => {
+  tests.push({ name, fn });
+};
+
+let info: DiscoveryInfo;
+const call = <M extends Method>(method: M, params: MethodParams[M]): Promise<ToolResult> => callBridge(info, method, params, 20000);
+
+test('discovery file is written and status answers', async () => {
+  const root = vscode.workspace.workspaceFolders?.[0].uri.fsPath;
+  assert.ok(root, 'fixture folder must be open');
+  for (let i = 0; i < 50 && !findDiscovery(root); i++) await new Promise((r) => setTimeout(r, 100));
+  const found = findDiscovery(root);
+  assert.ok(found, 'discovery file not found');
+  info = found;
+  const r = await call('status', {});
+  assert.match(r.text, /TypeScript\/JavaScript \(built-in\)/);
+});
+
+test('rejects a bad token', async () => {
+  await assert.rejects(callBridge({ ...info, token: 'nope' }, 'status', {}, 5000), /Unauthorized/);
+});
+
+test('get_diagnostics finds the deliberate type error', async () => {
+  const r = await call('getDiagnostics', { paths: ['src/app.ts'], wait_ms: 10000 });
+  assert.match(r.text, /src\/app\.ts:5:\d+ error \[ts 2322\]/);
+  assert.equal(r.counts?.errors, 1);
+});
+
+test('get_outline lists the class and its method', async () => {
+  const r = await call('getOutline', { path: 'src/math.ts' });
+  assert.match(r.text, /Class Calculator/);
+  assert.match(r.text, /Method push/);
+});
+
+test('find_references by symbol finds both call sites', async () => {
+  const r = await call('findReferences', { path: 'src/math.ts', symbol: 'add' });
+  assert.match(r.text, /src\/app\.ts/);
+  assert.match(r.text, /src\/report\.ts/);
+});
+
+test('go_to_definition from a usage', async () => {
+  const r = await call('goToDefinition', { path: 'src/report.ts', line: 4, symbol: 'add' });
+  assert.match(r.text, /src\/math\.ts:1:17/);
+});
+
+test('get_type_info returns the signature', async () => {
+  const r = await call('getTypeInfo', { path: 'src/math.ts', symbol: 'add' });
+  assert.match(r.text, /function add\(a: number, b: number\): number/);
+});
+
+test('rename_symbol dry run then apply', async () => {
+  const root = vscode.workspace.workspaceFolders![0].uri.fsPath;
+  const files = ['src/math.ts', 'src/app.ts', 'src/report.ts', 'src/math.test.ts'].map((f) => path.join(root, f));
+  const originals = files.map((f) => readFileSync(f, 'utf8'));
+  try {
+    const dry = await call('renameSymbol', { path: 'src/math.ts', symbol: 'add', new_name: 'sum2', dry_run: true });
+    assert.match(dry.text, /would change 4 files/);
+    const applied = await call('renameSymbol', { path: 'src/math.ts', symbol: 'add', new_name: 'sum2' });
+    assert.match(applied.text, /Changed 4 files \(saved\)/);
+    assert.match(readFileSync(files[2], 'utf8'), /sum2\(acc, v\)/);
+  } finally {
+    files.forEach((f, i) => writeFileSync(f, originals[i]));
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+});
+
+test('code action removes the unused import', async () => {
+  const root = vscode.workspace.workspaceFolders![0].uri.fsPath;
+  const file = path.join(root, 'src/app.ts');
+  const original = readFileSync(file, 'utf8');
+  try {
+    const list = await call('getCodeActions', { path: 'src/app.ts', line: 2 });
+    const m = /\[(\d+)\] (Remove unused declaration|Remove import|Delete)[^\n]*/i.exec(list.text);
+    assert.ok(m, `no removal action in:\n${list.text}`);
+    await call('applyCodeAction', { id: Number(m[1]) });
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /unusedHelper/);
+  } finally {
+    writeFileSync(file, original);
+  }
+});
+
+test('list_tests and run_tests (vitest) report the deliberate failure with file:line', async () => {
+  const list = await call('listTests', {});
+  assert.match(list.text, /vitest \(3 tests\)/);
+  const r = await call('runTests', {});
+  assert.match(r.text, /^vitest: 2 passed, 1 failed, 0 skipped/);
+  assert.match(r.text, /FAIL add deliberately fails {2}src\/math\.test\.ts:10/);
+  const filtered = await call('runTests', { names: ['adds two numbers'] });
+  assert.match(filtered.text, /1 passed, 0 failed/);
+});
+
+export async function run(): Promise<void> {
+  const ext = vscode.extensions.all.find((e) => e.packageJSON?.name === 'claude-vscode-bridge');
+  await ext?.activate();
+  let failed = 0;
+  for (const t of tests) {
+    try {
+      await t.fn();
+      console.log(`  ✓ ${t.name}`);
+    } catch (err) {
+      failed++;
+      console.error(`  ✗ ${t.name}\n    ${(err as Error).message.split('\n').join('\n    ')}`);
+    }
+  }
+  console.log(`${tests.length - failed}/${tests.length} integration tests passed`);
+  if (failed) throw new Error(`${failed} integration test(s) failed`);
+}

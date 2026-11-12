@@ -1,0 +1,11 @@
+{
+  "name": "claude-vscode-bridge-mcp",
+  "private": true,
+  "version": "0.1.0",
+  "description": "MCP server (stdio) that forwards tool calls to the claude-vscode-bridge VS Code extension.",
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.0.0"
+  }
+}

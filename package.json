@@ -1,0 +1,23 @@
+{
+  "name": "claude-vscode-bridge-root",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Lets Claude Code use VS Code language servers, diagnostics, navigation and refactoring.",
+  "workspaces": [
+    "extension",
+    "mcp-server"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p extension --noEmit && tsc -p mcp-server --noEmit && tsc -p hooks-src --noEmit && tsc -p tests --noEmit",
+    "test": "node --test \"tests/*.test.ts\"",
+    "test:integration": "npm run build && node extension/out-test/runTest.js",
+    "package": "npm run build && npm --workspace extension run package",
+    "install-local": "node scripts/install-local.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  }
+}

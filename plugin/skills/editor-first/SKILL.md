@@ -1,0 +1,33 @@
+---
+name: editor-first
+description: Use whenever reading, searching, checking, refactoring or testing code in Python, C#, TypeScript or JavaScript while the VS Code bridge is available. Routes error checks, symbol lookup, usages, renames, quick fixes and test runs to VS Code bridge tools instead of tsc/eslint/pyright/mypy/dotnet build/grep/rg/sed/pytest/dotnet test/vitest/jest.
+---
+
+# Editor-first code work
+
+The `vscode` MCP server (tools named `mcp__plugin_vscode-bridge_vscode__*`) answers from the language servers running in the user's VS Code. The answers are semantic, fast and compact. Prefer these tools over shell commands.
+
+## Routing rules
+
+| Need | Use | Not |
+|---|---|---|
+| Check errors | `get_diagnostics` (pass `paths` to scope it) | `tsc --noEmit`, `eslint`, `pyright`, `mypy`, `ruff check`, `dotnet build` |
+| Where is X defined | `go_to_definition`, or `find_symbol` if you only know the name | grep / rg / findstr / Select-String |
+| Who uses X | `find_references` | `grep -rn X` |
+| Who calls X | `get_call_hierarchy` (`direction: "incoming"`) | manual tracing |
+| Understand a file | `get_outline` first, then Read only the needed line range | reading the whole file |
+| What type is X | `get_type_info` | guessing |
+| Rename anything | `rename_symbol`. Use `dry_run: true` first if more than about 10 files may change. | `sed -i`, multi-file find/replace |
+| Fix an error | `get_code_actions` on the error line, then `apply_code_action { id }` | hand-editing first |
+| Tidy imports / format | `organize_imports`, `format_document` | isort, prettier, black, dotnet format on one file |
+| Run tests | `run_tests` (narrow with `paths`, `names`, or `changed_only: true`) | `pytest`, `dotnet test`, `npx vitest run`, `npx jest`, `node --test`, `npm test` |
+| See which tests exist | `list_tests` | `pytest --collect-only`, `dotnet test --list-tests` |
+
+## Workflow
+
+1. Positions: pass `{ path, line, column }` (1-based) **or** `{ path, symbol: "Class.method" }`. `symbol` alone also works when it is unique in the workspace.
+2. After finishing a change, run `get_diagnostics` on the changed files and fix until clean. A hook also reports errors after each edit automatically.
+3. Then run `run_tests` with `changed_only: true` (or the relevant `paths`). It returns counts and only the failures with `file:line`, so jump straight to the failing line. Rerun only the failing tests with `names`.
+4. Use the shell only for building artifacts, running the app, git, package installs, and test runs that need coverage or watch mode.
+5. If a tool says the bridge is not running, fall back to the shell. The hooks then allow shell commands again.
+6. A blocked shell command can be forced by appending `# bridge:allow`. Do this only for genuine plain-text searches or builds that produce output.

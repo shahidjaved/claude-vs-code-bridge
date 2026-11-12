@@ -1,0 +1,13 @@
+{
+  "name": "claude-vscode-bridge-local",
+  "owner": {
+    "name": "local"
+  },
+  "plugins": [
+    {
+      "name": "vscode-bridge",
+      "source": "./plugin",
+      "description": "Use VS Code language servers instead of shell type-checkers, grep and sed."
+    }
+  ]
+}

@@ -1,0 +1,194 @@
+// Request/response types shared by the extension, the MCP server and the hooks.
+// All lines and columns are 1-based. Paths are workspace-relative with forward slashes
+// (absolute paths are also accepted on input).
+
+export const PROTOCOL_VERSION = 1;
+
+export type Severity = 'error' | 'warning' | 'info' | 'hint';
+
+/** A position given either as line/column or as a symbol name inside a file. */
+export interface PositionInput {
+  /** File path, relative to the workspace root or absolute. Optional when `symbol` is given. */
+  path?: string;
+  /** 1-based line. */
+  line?: number;
+  /** 1-based column. Defaults to the first non-blank character (or the symbol on that line). */
+  column?: number;
+  /** Symbol name such as `UserService.get_user`. */
+  symbol?: string;
+}
+
+export interface StatusParams {
+  [key: string]: never;
+}
+
+export interface GetDiagnosticsParams {
+  paths?: string[];
+  min_severity?: Severity;
+  wait_ms?: number;
+  limit?: number;
+}
+
+export interface FindSymbolParams {
+  query: string;
+  kind?: string;
+  limit?: number;
+}
+
+export interface GetOutlineParams {
+  path: string;
+  depth?: number;
+}
+
+export type DefinitionKind = 'definition' | 'type_definition' | 'implementation' | 'declaration';
+
+export interface GoToDefinitionParams extends PositionInput {
+  kind?: DefinitionKind;
+}
+
+export interface FindReferencesParams extends PositionInput {
+  include_declaration?: boolean;
+  limit?: number;
+}
+
+export type GetTypeInfoParams = PositionInput;
+
+export interface GetCallHierarchyParams extends PositionInput {
+  direction?: 'incoming' | 'outgoing' | 'both';
+  depth?: number;
+  limit?: number;
+}
+
+export interface RenameSymbolParams extends PositionInput {
+  new_name: string;
+  dry_run?: boolean;
+}
+
+export interface GetCodeActionsParams extends PositionInput {
+  end_line?: number;
+  end_column?: number;
+  /** Code action kind filter, e.g. `quickfix`, `refactor`, `source.organizeImports`. */
+  only?: string;
+}
+
+export interface ApplyCodeActionParams {
+  id: number;
+  dry_run?: boolean;
+}
+
+export interface FileEditParams {
+  path: string;
+  dry_run?: boolean;
+}
+
+export interface FormatDocumentParams extends FileEditParams {
+  tab_size?: number;
+  insert_spaces?: boolean;
+}
+
+export interface ListTestsParams {
+  paths?: string[];
+  timeout_ms?: number;
+}
+
+export interface RunTestsParams {
+  /** Test files, folders, or (C#) .csproj files. */
+  paths?: string[];
+  /** Test names or substrings; pytest node ids (`file::test`) are passed through. */
+  names?: string[];
+  /** Run only tests affected by uncommitted git changes. */
+  changed_only?: boolean;
+  timeout_ms?: number;
+}
+
+export interface MethodParams {
+  status: StatusParams;
+  getDiagnostics: GetDiagnosticsParams;
+  findSymbol: FindSymbolParams;
+  getOutline: GetOutlineParams;
+  goToDefinition: GoToDefinitionParams;
+  findReferences: FindReferencesParams;
+  getTypeInfo: GetTypeInfoParams;
+  getCallHierarchy: GetCallHierarchyParams;
+  renameSymbol: RenameSymbolParams;
+  getCodeActions: GetCodeActionsParams;
+  applyCodeAction: ApplyCodeActionParams;
+  organizeImports: FileEditParams;
+  formatDocument: FormatDocumentParams;
+  listTests: ListTestsParams;
+  runTests: RunTestsParams;
+}
+
+export type Method = keyof MethodParams;
+
+export const METHODS: readonly Method[] = [
+  'status',
+  'getDiagnostics',
+  'findSymbol',
+  'getOutline',
+  'goToDefinition',
+  'findReferences',
+  'getTypeInfo',
+  'getCallHierarchy',
+  'renameSymbol',
+  'getCodeActions',
+  'applyCodeAction',
+  'organizeImports',
+  'formatDocument',
+  'listTests',
+  'runTests',
+];
+
+export interface DiagnosticCounts {
+  errors: number;
+  warnings: number;
+  infos: number;
+  hints: number;
+}
+
+/** Every method returns compact text for Claude, plus optional machine-readable extras. */
+export interface ToolResult {
+  text: string;
+  isError?: boolean;
+  counts?: DiagnosticCounts;
+}
+
+export interface RpcRequest<M extends Method = Method> {
+  jsonrpc: '2.0';
+  id: number;
+  method: M;
+  params: MethodParams[M];
+  /** Auth token from the discovery file. */
+  token: string;
+}
+
+export interface RpcError {
+  code: number;
+  message: string;
+}
+
+export interface RpcResponse {
+  jsonrpc: '2.0';
+  id: number | null;
+  result?: ToolResult;
+  error?: RpcError;
+}
+
+export const RPC_ERRORS = {
+  parse: -32700,
+  invalidRequest: -32600,
+  methodNotFound: -32601,
+  invalidParams: -32602,
+  internal: -32603,
+  unauthorized: -32001,
+  timeout: -32002,
+} as const;
+
+export interface DiscoveryInfo {
+  pipe: string;
+  token: string;
+  workspace: string;
+  pid: number;
+  version: string;
+  protocol: number;
+}

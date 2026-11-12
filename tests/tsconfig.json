@@ -1,0 +1,7 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022"]
+  },
+  "include": ["*.ts", "../extension/src/util/paths.ts", "../extension/src/util/positions.ts", "../extension/src/util/symbols.ts", "../extension/src/util/markdown.ts", "../hooks-src/commandMatcher.ts", "../shared/**/*.ts"]
+}

@@ -1,0 +1,236 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import * as net from 'node:net';
+import * as vscode from 'vscode';
+import { discoveryDir, discoveryFileFor, pipePathFor, workspaceHash } from '../../shared/discovery.ts';
+import { METHODS, PROTOCOL_VERSION, RPC_ERRORS, type DiscoveryInfo, type Method, type MethodParams, type RpcResponse, type ToolResult } from '../../shared/protocol.ts';
+import { DiagnosticsTracker, getDiagnostics } from './handlers/diagnostics.ts';
+import { findReferences, findSymbol, getCallHierarchy, getOutline, getTypeInfo, goToDefinition, status } from './handlers/navigation.ts';
+import { CodeActionCache, applyCodeAction, formatDocument, getCodeActions, organizeImports, renameSymbol } from './handlers/refactor.ts';
+import { listTests, runTests, testTimeoutMs } from './handlers/tests.ts';
+import { UserError, type HandlerContext } from './util/vsc.ts';
+
+const MAX_MESSAGE_BYTES = 1024 * 1024;
+
+type Handlers = { [M in Method]: (params: MethodParams[M]) => Promise<ToolResult> };
+
+/** One JSON-RPC server per workspace folder. */
+export class BridgeServer implements vscode.Disposable {
+  readonly hash: string;
+  readonly pipe: string;
+  private readonly token = randomBytes(32).toString('hex');
+  private server: net.Server | undefined;
+  private readonly sockets = new Set<net.Socket>();
+  private readonly cache = new CodeActionCache();
+  private readonly handlers: Handlers;
+  private discoveryWritten = false;
+  readonly folder: vscode.WorkspaceFolder;
+  private readonly version: string;
+  private readonly log: vscode.LogOutputChannel;
+
+  constructor(folder: vscode.WorkspaceFolder, version: string, log: vscode.LogOutputChannel, tracker: DiagnosticsTracker) {
+    this.folder = folder;
+    this.version = version;
+    this.log = log;
+    this.hash = workspaceHash(folder.uri.fsPath);
+    this.pipe = pipePathFor(this.hash);
+    const ctx = (): HandlerContext => ({
+      folder,
+      root: folder.uri.fsPath,
+      maxResults: vscode.workspace.getConfiguration('claudeBridge').get<number>('maxResults', 50),
+      log,
+    });
+    this.handlers = {
+      status: () => status(ctx(), version, tracker.csharp.describe()),
+      getDiagnostics: (p) => getDiagnostics(ctx(), tracker, p),
+      findSymbol: (p) => findSymbol(ctx(), p),
+      getOutline: (p) => getOutline(ctx(), p),
+      goToDefinition: (p) => goToDefinition(ctx(), p),
+      findReferences: (p) => findReferences(ctx(), p),
+      getTypeInfo: (p) => getTypeInfo(ctx(), p),
+      getCallHierarchy: (p) => getCallHierarchy(ctx(), p),
+      renameSymbol: (p) => renameSymbol(ctx(), p),
+      getCodeActions: (p) => getCodeActions(ctx(), tracker, this.cache, p),
+      applyCodeAction: (p) => applyCodeAction(ctx(), this.cache, p),
+      organizeImports: (p) => organizeImports(ctx(), tracker, p),
+      formatDocument: (p) => formatDocument(ctx(), p),
+      listTests: (p) => listTests(ctx(), p),
+      runTests: (p) => runTests(ctx(), p),
+    };
+  }
+
+  async start(): Promise<void> {
+    if (process.platform !== 'win32' && existsSync(this.pipe)) {
+      if (await isSocketLive(this.pipe)) {
+        this.log.warn(`Another VS Code window already serves ${this.folder.uri.fsPath}; not starting a second bridge.`);
+        return;
+      }
+      try {
+        unlinkSync(this.pipe);
+      } catch (err) {
+        this.log.warn(`Could not remove stale socket ${this.pipe}: ${(err as Error).message}`);
+      }
+    }
+    const server = net.createServer((socket) => this.onConnection(socket));
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(this.pipe, () => {
+        server.off('error', reject);
+        resolve();
+      });
+    }).catch((err: NodeJS.ErrnoException) => {
+      if (err.code === 'EADDRINUSE') {
+        this.log.warn(`Pipe ${this.pipe} is in use (another VS Code window has this folder open); not starting a second bridge.`);
+        return;
+      }
+      throw err;
+    });
+    if (!server.listening) return;
+    this.server = server;
+    this.writeDiscovery();
+    this.log.info(`Bridge listening for ${this.folder.uri.fsPath} on ${this.pipe}`);
+  }
+
+  private writeDiscovery(): void {
+    const info: DiscoveryInfo = {
+      pipe: this.pipe,
+      token: this.token,
+      workspace: this.folder.uri.fsPath,
+      pid: process.pid,
+      version: this.version,
+      protocol: PROTOCOL_VERSION,
+    };
+    mkdirSync(discoveryDir(), { recursive: true, mode: 0o700 });
+    writeFileSync(discoveryFileFor(this.hash), JSON.stringify(info, null, 2), { mode: 0o600 });
+    this.discoveryWritten = true;
+  }
+
+  private removeDiscovery(): void {
+    if (!this.discoveryWritten) return;
+    const file = discoveryFileFor(this.hash);
+    try {
+      // Only delete the file if it is still ours (another window may have taken over).
+      const current = JSON.parse(readFileSync(file, 'utf8')) as Partial<DiscoveryInfo>;
+      if (current.token === this.token) unlinkSync(file);
+    } catch {
+      // Already gone.
+    }
+    this.discoveryWritten = false;
+  }
+
+  private onConnection(socket: net.Socket): void {
+    this.sockets.add(socket);
+    socket.setEncoding('utf8');
+    let buffer = '';
+    socket.on('data', (chunk: string) => {
+      buffer += chunk;
+      if (buffer.length > MAX_MESSAGE_BYTES) {
+        this.send(socket, { jsonrpc: '2.0', id: null, error: { code: RPC_ERRORS.invalidRequest, message: 'Message too large.' } });
+        socket.destroy();
+        return;
+      }
+      let nl: number;
+      while ((nl = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, nl).trim();
+        buffer = buffer.slice(nl + 1);
+        if (line) void this.handleLine(socket, line);
+      }
+    });
+    socket.on('error', () => socket.destroy());
+    socket.on('close', () => this.sockets.delete(socket));
+  }
+
+  private send(socket: net.Socket, msg: RpcResponse): void {
+    if (!socket.destroyed) socket.write(JSON.stringify(msg) + '\n');
+  }
+
+  private checkToken(candidate: unknown): boolean {
+    if (typeof candidate !== 'string') return false;
+    const a = Buffer.from(candidate);
+    const b = Buffer.from(this.token);
+    return a.length === b.length && timingSafeEqual(a, b);
+  }
+
+  private async handleLine(socket: net.Socket, line: string): Promise<void> {
+    let req: { id?: unknown; method?: unknown; params?: unknown; token?: unknown; jsonrpc?: unknown };
+    try {
+      req = JSON.parse(line) as typeof req;
+    } catch {
+      this.send(socket, { jsonrpc: '2.0', id: null, error: { code: RPC_ERRORS.parse, message: 'Parse error.' } });
+      return;
+    }
+    const id = typeof req.id === 'number' ? req.id : null;
+    if (!this.checkToken(req.token)) {
+      this.log.warn('Rejected a request with a missing or invalid token.');
+      this.send(socket, { jsonrpc: '2.0', id, error: { code: RPC_ERRORS.unauthorized, message: 'Unauthorized.' } });
+      socket.destroy();
+      return;
+    }
+    if (req.jsonrpc !== '2.0' || id === null || typeof req.method !== 'string') {
+      this.send(socket, { jsonrpc: '2.0', id, error: { code: RPC_ERRORS.invalidRequest, message: 'Invalid request.' } });
+      return;
+    }
+    const method = req.method as Method;
+    if (!METHODS.includes(method)) {
+      this.send(socket, { jsonrpc: '2.0', id, error: { code: RPC_ERRORS.methodNotFound, message: `Unknown method ${req.method}.` } });
+      return;
+    }
+    const params = (req.params && typeof req.params === 'object' ? req.params : {}) as MethodParams[typeof method];
+    let timeoutMs = vscode.workspace.getConfiguration('claudeBridge').get<number>('requestTimeoutMs', 15000);
+    if (method === 'getDiagnostics') timeoutMs += Number((params as MethodParams['getDiagnostics']).wait_ms ?? 3000);
+    // Test runs enforce their own (longer) timeout and kill the runner; leave headroom for that.
+    if (method === 'listTests' || method === 'runTests') timeoutMs = testTimeoutMs(params as MethodParams['runTests']) + 15000;
+    const started = Date.now();
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const handler = this.handlers[method] as (p: MethodParams[typeof method]) => Promise<ToolResult>;
+      const result = await Promise.race([
+        handler(params),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new UserError(`Timed out after ${timeoutMs} ms. The language server may still be loading; retry shortly.`)), timeoutMs);
+        }),
+      ]);
+      this.send(socket, { jsonrpc: '2.0', id, result });
+      this.log.debug(`${method} ok in ${Date.now() - started} ms`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (err instanceof UserError) {
+        this.send(socket, { jsonrpc: '2.0', id, result: { text: message, isError: true } });
+        this.log.debug(`${method} user error in ${Date.now() - started} ms`);
+      } else {
+        this.log.error(`${method} failed: ${err instanceof Error ? (err.stack ?? message) : message}`);
+        this.send(socket, { jsonrpc: '2.0', id, error: { code: RPC_ERRORS.internal, message: `${method} failed: ${message}` } });
+      }
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  dispose(): void {
+    this.removeDiscovery();
+    for (const s of this.sockets) s.destroy();
+    this.sockets.clear();
+    this.server?.close();
+    this.server = undefined;
+    if (process.platform !== 'win32') {
+      try {
+        unlinkSync(this.pipe);
+      } catch {
+        // Already removed by close().
+      }
+    }
+  }
+}
+
+function isSocketLive(pipe: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const s = net.createConnection(pipe);
+    const done = (live: boolean): void => {
+      s.destroy();
+      resolve(live);
+    };
+    s.once('connect', () => done(true));
+    s.once('error', () => done(false));
+    setTimeout(() => done(false), 300);
+  });
+}
