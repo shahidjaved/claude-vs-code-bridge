@@ -108,6 +108,8 @@ export interface DebugStartParams {
   program?: string;
   args?: string[];
   stop_on_entry?: boolean;
+  /** Exception breakpoints for this session: uncaught (default), all thrown, none, or VS Code's current settings. */
+  break_on_exception?: 'uncaught' | 'all' | 'none' | 'default';
   /** How long to wait for the first stop before returning (default 5000; 0 = return at once). */
   wait_ms?: number;
 }

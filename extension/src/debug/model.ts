@@ -145,6 +145,45 @@ export function dllFromBuildOutput(output: string): string | undefined {
   return last ? last.slice(last.lastIndexOf('->') + 2).trim() : undefined;
 }
 
+// ---------- exception breakpoints ----------
+
+export type ExceptionMode = 'uncaught' | 'all' | 'none' | 'default';
+
+export interface ExceptionFilter {
+  filter: string;
+  label?: string;
+  default?: boolean;
+}
+
+/** Launch-config key that makes each adapter pause at program entry. */
+export function entryStopKey(type: string): string | undefined {
+  if (/^(debugpy|python)$/.test(type)) return 'stopOnEntry';
+  if (/^(pwa-)?(node|chrome|msedge)$|^node-terminal$/.test(type)) return 'stopOnEntry';
+  if (/^(coreclr|clr|dotnet)$/.test(type)) return 'stopAtEntry';
+  return undefined;
+}
+
+/**
+ * Maps a mode onto an adapter's own filter ids (from its initialize response).
+ * - uncaught: the adapter's "uncaught"/"unhandled" filter (debugpy `uncaught`, js-debug `uncaught`, vsdbg `user-unhandled`).
+ *   debugpy's `userUnhandled` is excluded: it also fires when library code later handles the exception.
+ * - all: every filter that breaks on thrown exceptions (debugpy `raised`, js-debug/vsdbg `all`) plus the uncaught one.
+ */
+export function pickExceptionFilters(filters: ExceptionFilter[], mode: ExceptionMode): string[] {
+  if (mode === 'none') return [];
+  const ids = filters.map((f) => f.filter);
+  const exact = ids.filter((id) => /^uncaught$/i.test(id));
+  const uncaught = exact.length ? exact : ids.filter((id) => /unhandled|uncaught/i.test(id) && !/^userUnhandled$/.test(id));
+  if (mode === 'uncaught') return uncaught;
+  const thrown = filters.filter((f) => /^(all|raised|caught)$/i.test(f.filter) || /^(all|raised|caught) exceptions$/i.test(f.label ?? '')).map((f) => f.filter);
+  return [...new Set([...thrown, ...uncaught])];
+}
+
+/** Stop reasons adapters use for "paused at program entry". */
+export function isEntryStop(body: StoppedBody): boolean {
+  return /entry/i.test(body.reason ?? '') || /entry/i.test(body.description ?? '');
+}
+
 // ---------- formatting ----------
 
 export function truncate(s: string, max = VALUE_MAX): string {
@@ -181,6 +220,10 @@ const OUTPUT_NOISE = [
   /^Waiting for the debugger to disconnect/,
   /^For help, see: https:\/\/nodejs\.org\/en\/docs\/inspector/,
   /^\S*node(\.exe)? .*--experimental-network-inspection/, // js-debug's echoed launch command
+  /^-{40,}$/, // vsdbg licence banner
+  /^You may only use the Microsoft Visual Studio \.NET\/C\/C\+\+ Debugger/,
+  /^Visual Studio Code, Visual Studio or Visual Studio for Mac software to help you/,
+  /^develop and test your applications\.$/,
 ];
 
 export function isOutputNoise(line: string): boolean {

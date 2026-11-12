@@ -29,8 +29,10 @@ The `vscode` MCP server (tools named `mcp__plugin_vscode-bridge_vscode__*`) answ
 1. Set breakpoints first with `debug_set_breakpoints` (`{ path, lines, condition? }`). A condition such as `i == 3` skips straight to the interesting iteration.
 2. Start with `debug_start`: pass `program` for a file (Python, JS/TS, or a C# `.cs`/`.csproj`, which is built first) or `config` for a `.vscode/launch.json` entry. It returns the first stop (location, source line, top stack frames) or "running".
 3. While stopped: `debug_get_variables` (`frame`, `depth`), `debug_evaluate`, and `debug_step` (`over`/`into`/`out`/`continue`). Each step returns the next stop, or the exit code and program output.
-4. Always finish with `debug_stop`. Breakpoints the bridge set are removed when the session ends; the user's own breakpoints are never touched.
-5. `debug_evaluate` can call functions; avoid expressions with side effects unless you mean them.
+4. Crashes: `debug_start` breaks on uncaught exceptions by default and returns the exception, its location and the stack. Use `break_on_exception: "all"` to also stop on caught exceptions (continue past the ones you don't care about), or `"none"` to just run.
+   - Node/TypeScript ES modules: an exception thrown during module evaluation (top-level code and whatever it calls synchronously) cannot pause in "uncaught" mode. The result then says so and gives the throw site; rerun with `break_on_exception: "all"` or set a breakpoint before the throw.
+5. Always finish with `debug_stop`. Breakpoints the bridge set are removed when the session ends; the user's own breakpoints are never touched.
+6. `debug_evaluate` can call functions; avoid expressions with side effects unless you mean them.
 
 ## Workflow
 

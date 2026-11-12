@@ -122,6 +122,23 @@ test('debugger: conditional breakpoint, variables, evaluate, step, continue, cle
   await call('debugStop', {});
 });
 
+test('debugger: exceptions (ESM crash hint, break_on_exception all, launch.json config)', async () => {
+  // ESM top-level throw: Node treats it as caught, so "uncaught" cannot pause; expect the hint.
+  const crash = await call('debugStart', { program: 'src/exception_demo.ts', wait_ms: 15000 });
+  assert.match(crash.text, /thrown at src\/exception_demo\.ts:12/);
+  assert.match(crash.text, /break_on_exception: "all"/);
+  await call('debugStop', {});
+  // "all", via the launch.json configuration: caught exception first, then the crash.
+  const all = await call('debugStart', { config: 'Exception demo', break_on_exception: 'all', wait_ms: 15000 });
+  assert.match(all.text, /Stopped: exception.* at src\/exception_demo\.ts:4/);
+  const next = await call('debugStep', { kind: 'continue' });
+  assert.match(next.text, /Stopped: exception.* at src\/exception_demo\.ts:12/);
+  await call('debugStop', {});
+  const bad = await call('debugStart', { config: 'nope' });
+  assert.ok(bad.isError);
+  assert.match(bad.text, /Available: "Exception demo"/);
+});
+
 export async function run(): Promise<void> {
   const ext = vscode.extensions.all.find((e) => e.packageJSON?.name === 'claude-vscode-bridge');
   await ext?.activate();

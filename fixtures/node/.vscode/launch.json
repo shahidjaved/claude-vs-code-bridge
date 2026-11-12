@@ -1,0 +1,6 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    { "name": "Exception demo", "type": "node", "request": "launch", "program": "${workspaceFolder}/src/exception_demo.js", "console": "internalConsole", "skipFiles": ["<node_internals>/**"] }
+  ]
+}

@@ -256,6 +256,10 @@ server.registerTool(
       program: z.string().optional().describe('File to run (.py, .js/.ts, .cs/.csproj/.dll). Default: the active editor file.'),
       args: z.array(z.string()).optional(),
       stop_on_entry: z.boolean().optional(),
+      break_on_exception: z
+        .enum(['uncaught', 'all', 'none', 'default'])
+        .optional()
+        .describe('Stop on exceptions: "uncaught" (default) = crashes only; "all" = every thrown exception, even caught ones; "none"; "default" = keep VS Code\'s settings.'),
       wait_ms: z.number().int().min(0).max(120000).optional().describe('Wait this long for the first stop (default 5000).'),
     },
     annotations: debugAnn,

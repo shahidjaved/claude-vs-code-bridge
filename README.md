@@ -45,7 +45,18 @@ Optional: paste [plugin/CLAUDE-snippet.md](plugin/CLAUDE-snippet.md) into a proj
 | JS / TS | built-in `node` (js-debug) | `.ts` runs via `tsx` if the project has it, otherwise via Node's built-in type stripping (Node 22.18+). |
 | C# | `coreclr` (C# extension) | The project is built with `dotnet build -c Debug` first; build errors are returned compactly. |
 
-You can also pass any `.vscode/launch.json` configuration with `config`. Stops are observed through VS Code's Debug Adapter Protocol tracker, and stack frames from runtime internals are hidden. The bridge only ever adds or removes its own breakpoints, and removes them when the session ends. Set `"debug.focusWindowOnBreak": false` if you don't want VS Code to come to the front when a breakpoint hits.
+You can also pass any `.vscode/launch.json` configuration with `config`, including ones with a `preLaunchTask`.
+
+**Exceptions.** `break_on_exception` sets the debugger's exception filters for the session, using each adapter's own filter names:
+
+| Mode | Behaviour |
+|---|---|
+| `uncaught` (default) | Stop on crashes. |
+| `all` | Also stop on caught exceptions. |
+| `none` | Never stop on exceptions. |
+| `default` | Keep VS Code's settings. |
+
+The bridge pauses briefly at program entry to set the filters before any code runs, then continues. That pause is hidden unless you pass `stop_on_entry: true`. One limitation of Node itself: an exception thrown while an ES module is being evaluated (top-level code and whatever it calls synchronously) counts as *caught*, because Node's loader awaits the evaluation, so `uncaught` cannot pause there. In that case the result says so and reports the throw site; use `all` to stop at the throw. CommonJS code and code running after module evaluation pause normally. Stops are observed through VS Code's Debug Adapter Protocol tracker, and stack frames from runtime internals are hidden. The bridge only ever adds or removes its own breakpoints, and removes them when the session ends. Set `"debug.focusWindowOnBreak": false` if you don't want VS Code to come to the front when a breakpoint hits.
 
 `changed_only` takes changed files from `git diff HEAD` plus untracked files, then follows imports to pick the affected Python and JS/TS test files. For C#, all test projects run whenever any `.cs` or `.csproj` file changed.
 

@@ -8,6 +8,12 @@ static int Accumulate(int[] values)
     return total;
 }
 
+if (args.Length > 0 && args[0] == "exception")
+{
+    ExceptionDemo.Run();
+    return;
+}
+
 var data = new[] { 1, 2, 3, 4 };
 var result = Accumulate(data);
 Console.WriteLine($"result={result}");

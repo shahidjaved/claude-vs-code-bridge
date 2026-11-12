@@ -1,6 +1,6 @@
 // list_tests / run_tests: run each framework's own runner with machine-readable output, parse it,
 // and return compact results. VS Code's Testing API cannot run other extensions' controllers.
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
@@ -360,6 +360,31 @@ async function runDotnet(ctx: HandlerContext, job: Job & { kind: 'dotnet' }, nam
   }
 }
 
+function isDirectory(p: string): boolean {
+  try {
+    return statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** Files node --test would pick by default under `dir` (its documented name patterns, plus .ts). */
+function nodeTestFilesIn(dir: string): string[] {
+  const out: string[] = [];
+  const isTestName = (name: string, inTestDir: boolean): boolean =>
+    /\.(c|m)?[jt]s$/.test(name) && (inTestDir || /(^|[.\-_])test([.\-_]|\.(c|m)?[jt]s$)/.test(name) || /^test\.(c|m)?[jt]s$/.test(name));
+  const walk = (d: string, inTestDir: boolean): void => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      if (e.name === 'node_modules' || e.name.startsWith('.')) continue;
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p, inTestDir || e.name === 'test');
+      else if (isTestName(e.name, inTestDir)) out.push(p);
+    }
+  };
+  walk(dir, path.basename(dir) === 'test');
+  return out.sort();
+}
+
 function missingBin(name: string, cwd: string, root: string): RunSummary {
   return { runner: name, cases: [], errors: [`${name} is listed in ${toRelative(root, path.join(cwd, 'package.json'))} but not installed. Run npm install.`] };
 }
@@ -394,7 +419,10 @@ async function runJs(ctx: HandlerContext, job: Job & { kind: JsRunner }, names: 
     const xml = path.join(dir, 'node.xml');
     const args = ['--test', '--test-reporter=spec', '--test-reporter-destination=stdout', '--test-reporter=junit', `--test-reporter-destination=${xml}`];
     if (pattern) args.push(`--test-name-pattern=${pattern}`);
-    args.push(...targets);
+    // node --test treats every positional argument as a file, so expand folders into their test files.
+    const files = job.targets.flatMap((t) => (isDirectory(t) ? nodeTestFilesIn(t) : [t])).map((t) => toRelative(job.cwd, t));
+    if (job.targets.length && files.length === 0) return { runner: label, cases: [], errors: ['No node:test files found in the given paths (*.test.js/.ts, *-test.*, *_test.*, test-*.*, or files under test/).'] };
+    args.push(...files);
     ctx.log.info(`[node-test] node ${args.join(' ')}`);
     const r = await runProcess('node', args, { cwd: job.cwd, timeoutMs, onLine: streamTo(ctx, 'node-test'), env });
     const errors = timeoutNote(r, 'node --test', timeoutMs);

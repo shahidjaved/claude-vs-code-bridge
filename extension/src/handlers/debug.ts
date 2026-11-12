@@ -20,6 +20,11 @@ import {
   cleanFrameName,
   describeStop,
   dllFromBuildOutput,
+  entryStopKey,
+  isEntryStop,
+  pickExceptionFilters,
+  type ExceptionFilter,
+  type ExceptionMode,
   formatVariable,
   isInterestingScope,
   isInternalFrame,
@@ -35,6 +40,7 @@ import {
   type StoppedBody,
 } from '../debug/model.ts';
 import { runProcess } from '../tests/proc.ts';
+import { locateInStack } from '../tests/results.ts';
 import { isInside, toAbsolute } from '../util/paths.ts';
 import { snippet } from '../util/positions.ts';
 import { UserError, rel, type HandlerContext } from '../util/vsc.ts';
@@ -51,8 +57,12 @@ interface SessionState {
   output: string[];
   /** Output lines not yet shown to Claude. */
   unseen: string[];
+  /** Whether this session ever paused for a reason other than program entry. */
+  everStopped?: boolean;
   /** setBreakpoints request seq → source path, to match responses. */
   bpRequests: Map<number, string>;
+  /** Exception filters the adapter offers (from its initialize response). */
+  exceptionFilters?: ExceptionFilter[];
   /** Latest verification state per source path. */
   breakpoints: Map<string, DapBreakpoint[]>;
   startedAt: number;
@@ -75,6 +85,8 @@ export class DebugManager implements vscode.Disposable {
   private readonly disposables: vscode.Disposable[] = [];
   /** Root session most recently started by debug_start. */
   private bridgeRoot: vscode.DebugSession | undefined;
+  /** break_on_exception of the current bridge session. */
+  private exceptionMode: ExceptionMode = 'uncaught';
 
   constructor() {
     this.disposables.push(
@@ -116,9 +128,19 @@ export class DebugManager implements vscode.Disposable {
   private onMessage(st: SessionState, msg: DapMessage & { request_seq?: number }): void {
     if (msg.type === 'event') {
       switch (msg.event) {
-        case 'stopped':
-          st.stopped = (msg.body ?? {}) as StoppedBody;
+        case 'stopped': {
+          const body = (msg.body ?? {}) as StoppedBody;
+          const ours = this.bridgeRoot !== undefined && rootOf(st.session).id === this.bridgeRoot.id;
+          // break_on_exception "none": some adapters (vsdbg) always break on unhandled
+          // exceptions regardless of filters; honour "none" by continuing straight away.
+          if (ours && this.exceptionMode === 'none' && body.reason === 'exception' && body.threadId !== undefined) {
+            void Promise.resolve(st.session.customRequest('continue', { threadId: body.threadId })).catch(() => undefined);
+            return;
+          }
+          st.stopped = body;
+          if (!isEntryStop(body)) st.everStopped = true;
           break;
+        }
         case 'continued':
           st.stopped = undefined;
           break;
@@ -148,6 +170,9 @@ export class DebugManager implements vscode.Disposable {
           return;
       }
       this.notify();
+    } else if (msg.type === 'response' && msg.command === 'initialize') {
+      const filters = (msg.body as { exceptionBreakpointFilters?: ExceptionFilter[] } | undefined)?.exceptionBreakpointFilters;
+      if (Array.isArray(filters)) st.exceptionFilters = filters;
     } else if (msg.type === 'response' && msg.command === 'setBreakpoints' && typeof msg.request_seq === 'number') {
       const file = st.bpRequests.get(msg.request_seq);
       st.bpRequests.delete(msg.request_seq);
@@ -338,6 +363,18 @@ export class DebugManager implements vscode.Disposable {
       await vscode.debug.stopDebugging(prev);
     }
     const config = await this.resolveConfig(ctx, params);
+    // Exception breakpoints: VS Code's defaults differ per debugger (js-debug does not break on
+    // uncaught exceptions by default). To set them before any user code runs, pause at entry,
+    // send setExceptionBreakpoints, then continue, unless the caller asked to stop at entry.
+    const mode: ExceptionMode = params.break_on_exception ?? 'uncaught';
+    this.exceptionMode = mode;
+    const entryKey = entryStopKey(config.type);
+    const callerWantsEntry = !!params.stop_on_entry || (entryKey !== undefined && config[entryKey] === true);
+    let injectedEntry = false;
+    if (mode !== 'default' && entryKey) {
+      injectedEntry = !callerWantsEntry;
+      config[entryKey] = true;
+    }
     let started: vscode.DebugSession | undefined;
     const sub = vscode.debug.onDidStartDebugSession((s) => {
       if (!started && !s.parentSession && (s.configuration as Record<string, unknown>)[BRIDGE_MARKER]) started = s;
@@ -352,10 +389,53 @@ export class DebugManager implements vscode.Disposable {
     this.bridgeRoot = started ?? (vscode.debug.activeDebugSession ? rootOf(vscode.debug.activeDebugSession) : undefined);
     if (this.bridgeRoot) this.state(this.bridgeRoot);
     const bpCount = vscode.debug.breakpoints.filter((b) => b.enabled).length;
-    const header = `Started "${config.name}" (${config.type}). Enabled breakpoints: ${bpCount}.`;
+    let header = `Started "${config.name}" (${config.type}). Enabled breakpoints: ${bpCount}.`;
+    if (mode !== 'default') header += ` ${await this.applyExceptionMode(mode, injectedEntry, !!entryKey)}`;
     const waitMs = params.wait_ms ?? 5000;
     if (waitMs <= 0) return { text: `${header}\nUse debug_wait_for_stop to wait for a breakpoint.` };
     return { text: `${header}\n${await this.waitAndDescribe(ctx, waitMs, true)}` };
+  }
+
+  /**
+   * Sends setExceptionBreakpoints for `mode` to the debuggee session(s). With an injected entry
+   * stop, waits for it first and then continues so the caller never sees it.
+   */
+  private async applyExceptionMode(mode: ExceptionMode, injectedEntry: boolean, hasEntryStop: boolean): Promise<string> {
+    const ENTRY_WAIT_MS = 60000;
+    let target: SessionState | undefined;
+    if (hasEntryStop) {
+      const deadline = Date.now() + ENTRY_WAIT_MS;
+      for (;;) {
+        target = this.stoppedState();
+        const states = this.targetStates();
+        if (target || (states.length && states.every((s) => s.terminated)) || Date.now() >= deadline) break;
+        await this.waitForChange(deadline - Date.now());
+      }
+      if (!target) return 'Exception breakpoints: not applied (the program ended or never paused at entry).';
+    } else {
+      // Unknown adapter type (e.g. an attach config): best effort on the live sessions.
+      target = this.targetStates().find((s) => !s.terminated && s.exceptionFilters);
+      if (!target) return 'Exception breakpoints: left as configured in VS Code (unknown debugger type).';
+    }
+    const filters = target.exceptionFilters ?? (target.session.parentSession ? this.states.get(target.session.parentSession.id)?.exceptionFilters : undefined) ?? [];
+    const ids = pickExceptionFilters(filters, mode);
+    let note: string;
+    if (mode !== 'none' && ids.length === 0) {
+      note = `Exception breakpoints: this debugger offers no matching filter for "${mode}" (available: ${filters.map((f) => f.filter).join(', ') || 'none'}).`;
+    } else {
+      try {
+        await target.session.customRequest('setExceptionBreakpoints', { filters: ids });
+        note = mode === 'none' ? 'Exception breakpoints: off.' : `Breaks on ${mode} exceptions (${ids.join(', ')}).`;
+      } catch (err) {
+        note = `Exception breakpoints: could not be set (${(err as Error).message}).`;
+      }
+    }
+    if (injectedEntry && target.stopped && isEntryStop(target.stopped)) {
+      const threadId = await this.threadId(target);
+      for (const s of this.targetStates()) s.stopped = undefined;
+      await target.session.customRequest('continue', { threadId });
+    }
+    return note;
   }
 
   async stop(): Promise<ToolResult> {
@@ -402,6 +482,27 @@ export class DebugManager implements vscode.Disposable {
     return [`Program output${meaningful.length > OUTPUT_SHOWN ? ` (last ${OUTPUT_SHOWN} of ${meaningful.length} lines)` : ''}:`, ...shown];
   }
 
+  /**
+   * Node (js-debug) does not pause on exceptions thrown while an ES module is being evaluated
+   * (top-level code and anything it calls synchronously): Node's loader awaits the evaluation,
+   * so V8 treats the throw as caught. When a Node session crashed without ever pausing,
+   * say so and point at the throw site from the error's stack.
+   */
+  private crashHint(ctx: HandlerContext, states: SessionState[]): string[] {
+    if (this.exceptionMode !== 'uncaught') return [];
+    if (!states.some((s) => /^(pwa-)?node$/.test(s.session.type))) return [];
+    if (states.some((s) => s.everStopped)) return [];
+    const text = states.flatMap((s) => s.output).join('\n');
+    const err = /^(?:Uncaught )?(?:\w+ )?(\w*Error\b.*)$/m.exec(text);
+    if (!err) return [];
+    const loc = locateInStack(text, ctx.root);
+    return [
+      `Crashed with an uncaught exception without pausing: ${truncate(err[1], 300)}${loc ? ` (thrown at ${loc.file}:${loc.line})` : ''}.`,
+      'Node treats exceptions thrown during ES-module evaluation as caught, so "uncaught" mode cannot stop there.',
+      'To inspect it, rerun debug_start with break_on_exception: "all" (it also stops on caught exceptions; continue past those), or set a breakpoint just before the throw.',
+    ];
+  }
+
   private async waitAndDescribe(ctx: HandlerContext, timeoutMs: number, quietIfRunning: boolean): Promise<string> {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
@@ -410,7 +511,11 @@ export class DebugManager implements vscode.Disposable {
       const states = this.targetStates();
       if (states.length && states.every((s) => s.terminated)) {
         const exit = states.map((s) => s.exitCode).find((c) => c !== undefined);
-        const out = [`Program terminated${exit !== undefined ? ` with exit code ${exit}` : ''}.`];
+        // vsdbg reports exit code 0 after an unhandled .NET exception; don't repeat that as fact.
+        const dotnetCrash = states.some((s) => s.output.some((l) => /^Unhandled exception\. /.test(l.trim())));
+        const status = dotnetCrash ? ' after an unhandled exception' : exit !== undefined ? ` with exit code ${exit}` : '';
+        const out = [`Program terminated${status}.`];
+        out.push(...this.crashHint(ctx, states));
         out.push(...this.unverifiedNotes(ctx), ...this.outputTail(states, false));
         return out.join('\n');
       }
@@ -459,10 +564,13 @@ export class DebugManager implements vscode.Disposable {
     const out = [`Stopped: ${describeStop(body)}${body.threadId !== undefined ? ` (thread ${body.threadId})` : ''}`];
     try {
       const frames = await this.frames(st, FRAMES_SHOWN);
-      if (frames[0]) {
-        const src = this.sourceLine(frames[0]);
-        out[0] += ` at ${this.frameLocation(ctx, frames[0])}`;
-        if (src !== undefined) out.push(`  ${frames[0].line} | ${snippet(src, 140)}`);
+      // Report the first frame with source (e.g. an exception thrown inside int.Parse is shown
+      // at the user's call site, not "<unknown>:0").
+      const here = frames.find((f) => !isInternalFrame(f)) ?? frames[0];
+      if (here) {
+        const src = this.sourceLine(here);
+        out[0] += ` at ${this.frameLocation(ctx, here)}`;
+        if (src !== undefined) out.push(`  ${here.line} | ${snippet(src, 140)}`);
       }
       if (body.reason === 'exception') {
         try {
