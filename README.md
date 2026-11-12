@@ -27,7 +27,7 @@ Optional: paste [plugin/CLAUDE-snippet.md](plugin/CLAUDE-snippet.md) into a proj
 
 ## Tools
 
-`bridge_status`, `get_diagnostics`, `find_symbol`, `get_outline`, `go_to_definition`, `find_references`, `get_type_info`, `get_call_hierarchy`, `rename_symbol`, `get_code_actions`, `apply_code_action`, `organize_imports`, `format_document`, `list_tests`, `run_tests`.
+`bridge_status`, `get_diagnostics`, `find_symbol`, `get_outline`, `go_to_definition`, `find_references`, `get_type_info`, `get_call_hierarchy`, `rename_symbol`, `get_code_actions`, `apply_code_action`, `organize_imports`, `format_document`, `list_tests`, `run_tests`, and the eight `debug_*` tools.
 
 **Tests.** The bridge runs each framework's own runner with machine-readable output and returns pass/fail counts plus only the failures. Each failure comes with its `file:line`, message and the first 15 stack lines. Progress streams to the *Claude Bridge* output channel.
 
@@ -36,6 +36,16 @@ Optional: paste [plugin/CLAUDE-snippet.md](plugin/CLAUDE-snippet.md) into a proj
 | Python | `pytest --junitxml` | Uses the interpreter selected in the Python extension. pytest must be installed in it. |
 | C# | `dotnet test --logger trx` | Runs projects that reference `Microsoft.NET.Test.Sdk`, xUnit, NUnit or MSTest. Build errors are reported compactly. |
 | TS/JS | vitest (JSON reporter), jest (`--json`), `node --test` (junit reporter) | Detected from `package.json`. With `paths`, the nearest `package.json` is used, so monorepos work. |
+
+**Debugger.** `debug_start`, `debug_set_breakpoints`, `debug_clear_breakpoints`, `debug_wait_for_stop`, `debug_get_variables`, `debug_evaluate`, `debug_step`, `debug_stop`.
+
+| Language | Adapter | Notes |
+|---|---|---|
+| Python | `debugpy` (Python Debugger extension) | Uses the selected interpreter. |
+| JS / TS | built-in `node` (js-debug) | `.ts` runs via `tsx` if the project has it, otherwise via Node's built-in type stripping (Node 22.18+). |
+| C# | `coreclr` (C# extension) | The project is built with `dotnet build -c Debug` first; build errors are returned compactly. |
+
+You can also pass any `.vscode/launch.json` configuration with `config`. Stops are observed through VS Code's Debug Adapter Protocol tracker, and stack frames from runtime internals are hidden. The bridge only ever adds or removes its own breakpoints, and removes them when the session ends. Set `"debug.focusWindowOnBreak": false` if you don't want VS Code to come to the front when a breakpoint hits.
 
 `changed_only` takes changed files from `git diff HEAD` plus untracked files, then follows imports to pick the affected Python and JS/TS test files. For C#, all test projects run whenever any `.cs` or `.csproj` file changed.
 

@@ -1,17 +1,19 @@
 import * as vscode from 'vscode';
+import { DebugManager } from './handlers/debug.ts';
 import { DiagnosticsTracker } from './handlers/diagnostics.ts';
 import { BridgeServer } from './server.ts';
 
 const servers = new Map<string, BridgeServer>();
 let log: vscode.LogOutputChannel;
 let tracker: DiagnosticsTracker;
+let debugManager: DebugManager;
 let version = '0.0.0';
 
 async function startFor(folder: vscode.WorkspaceFolder): Promise<void> {
   if (folder.uri.scheme !== 'file') return;
   const key = folder.uri.toString();
   if (servers.has(key)) return;
-  const server = new BridgeServer(folder, version, log, tracker);
+  const server = new BridgeServer(folder, version, log, tracker, debugManager);
   servers.set(key, server);
   try {
     await server.start();
@@ -40,9 +42,12 @@ export function activate(context: vscode.ExtensionContext): void {
   version = String((context.extension.packageJSON as { version?: unknown }).version ?? '0.0.0');
   log = vscode.window.createOutputChannel('Claude Bridge', { log: true });
   tracker = new DiagnosticsTracker();
+  // One manager per window: debug sessions belong to the window, not to a workspace folder.
+  debugManager = new DebugManager();
   context.subscriptions.push(
     log,
     tracker,
+    debugManager,
     { dispose: stopAll },
     vscode.workspace.onDidChangeWorkspaceFolders((e) => {
       e.removed.forEach(stopFor);

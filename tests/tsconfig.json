@@ -3,5 +3,5 @@
   "compilerOptions": {
     "lib": ["ES2022"]
   },
-  "include": ["*.ts", "../extension/src/util/paths.ts", "../extension/src/util/positions.ts", "../extension/src/util/symbols.ts", "../extension/src/util/markdown.ts", "../hooks-src/commandMatcher.ts", "../shared/**/*.ts"]
+  "include": ["*.ts", "../extension/src/util/paths.ts", "../extension/src/util/positions.ts", "../extension/src/util/symbols.ts", "../extension/src/util/markdown.ts", "../hooks-src/commandMatcher.ts", "../extension/src/debug/model.ts", "../shared/**/*.ts"]
 }

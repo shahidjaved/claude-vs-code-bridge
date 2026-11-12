@@ -7,6 +7,7 @@ import { METHODS, PROTOCOL_VERSION, RPC_ERRORS, type DiscoveryInfo, type Method,
 import { DiagnosticsTracker, getDiagnostics } from './handlers/diagnostics.ts';
 import { findReferences, findSymbol, getCallHierarchy, getOutline, getTypeInfo, goToDefinition, status } from './handlers/navigation.ts';
 import { CodeActionCache, applyCodeAction, formatDocument, getCodeActions, organizeImports, renameSymbol } from './handlers/refactor.ts';
+import type { DebugManager } from './handlers/debug.ts';
 import { listTests, runTests, testTimeoutMs } from './handlers/tests.ts';
 import { UserError, type HandlerContext } from './util/vsc.ts';
 
@@ -28,7 +29,7 @@ export class BridgeServer implements vscode.Disposable {
   private readonly version: string;
   private readonly log: vscode.LogOutputChannel;
 
-  constructor(folder: vscode.WorkspaceFolder, version: string, log: vscode.LogOutputChannel, tracker: DiagnosticsTracker) {
+  constructor(folder: vscode.WorkspaceFolder, version: string, log: vscode.LogOutputChannel, tracker: DiagnosticsTracker, debug: DebugManager) {
     this.folder = folder;
     this.version = version;
     this.log = log;
@@ -56,6 +57,14 @@ export class BridgeServer implements vscode.Disposable {
       formatDocument: (p) => formatDocument(ctx(), p),
       listTests: (p) => listTests(ctx(), p),
       runTests: (p) => runTests(ctx(), p),
+      debugStart: (p) => debug.start(ctx(), p),
+      debugSetBreakpoints: (p) => debug.setBreakpoints(ctx(), p),
+      debugClearBreakpoints: async (p) => debug.clearBreakpoints(ctx(), p),
+      debugWaitForStop: (p) => debug.waitForStop(ctx(), p),
+      debugGetVariables: (p) => debug.getVariables(ctx(), p),
+      debugEvaluate: (p) => debug.evaluate(p),
+      debugStep: (p) => debug.step(ctx(), p),
+      debugStop: () => debug.stop(),
     };
   }
 
@@ -180,6 +189,9 @@ export class BridgeServer implements vscode.Disposable {
     if (method === 'getDiagnostics') timeoutMs += Number((params as MethodParams['getDiagnostics']).wait_ms ?? 3000);
     // Test runs enforce their own (longer) timeout and kill the runner; leave headroom for that.
     if (method === 'listTests' || method === 'runTests') timeoutMs = testTimeoutMs(params as MethodParams['runTests']) + 15000;
+    // debug_start may build a C# project first; waits and steps carry their own timeouts.
+    if (method === 'debugStart') timeoutMs = 240000 + Number((params as MethodParams['debugStart']).wait_ms ?? 5000);
+    if (method === 'debugWaitForStop' || method === 'debugStep') timeoutMs = Number((params as MethodParams['debugWaitForStop']).timeout_ms ?? 30000) + 15000;
     const started = Date.now();
     let timer: NodeJS.Timeout | undefined;
     try {

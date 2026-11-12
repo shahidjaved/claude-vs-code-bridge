@@ -242,4 +242,105 @@ server.registerTool(
   (args) => forward('runTests', args, (args.timeout_ms ?? TEST_TIMEOUT_DEFAULT) + 20000),
 );
 
+// ---------- debugger (Phase 3) ----------
+
+const debugAnn = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
+
+server.registerTool(
+  'debug_start',
+  {
+    description:
+      'Start debugging in VS Code: a launch.json config by name, or a file (Python via debugpy, JS/TS via node, C# via coreclr after dotnet build). Set breakpoints first; returns the first stop (or "running"). Use instead of adding print statements.',
+    inputSchema: {
+      config: z.string().optional().describe('Name of a .vscode/launch.json configuration.'),
+      program: z.string().optional().describe('File to run (.py, .js/.ts, .cs/.csproj/.dll). Default: the active editor file.'),
+      args: z.array(z.string()).optional(),
+      stop_on_entry: z.boolean().optional(),
+      wait_ms: z.number().int().min(0).max(120000).optional().describe('Wait this long for the first stop (default 5000).'),
+    },
+    annotations: debugAnn,
+  },
+  (args) => forward('debugStart', args, 240000 + (args.wait_ms ?? 5000)),
+);
+
+server.registerTool(
+  'debug_set_breakpoints',
+  {
+    description: "Set the bridge's breakpoints in one file (replaces the bridge's earlier ones there; your own breakpoints are never touched). Optional condition expression.",
+    inputSchema: {
+      path: z.string(),
+      lines: z.array(z.number().int().min(1)).min(1).describe('1-based line numbers.'),
+      condition: z.string().optional().describe('Break only when this expression is true, e.g. "i == 3".'),
+    },
+    annotations: debugAnn,
+  },
+  (args) => forward('debugSetBreakpoints', args),
+);
+
+server.registerTool(
+  'debug_clear_breakpoints',
+  {
+    description: 'Remove breakpoints set by the bridge (in one file, or all). User breakpoints are kept.',
+    inputSchema: { path: z.string().optional() },
+    annotations: debugAnn,
+  },
+  (args) => forward('debugClearBreakpoints', args),
+);
+
+server.registerTool(
+  'debug_wait_for_stop',
+  {
+    description: 'Wait until the debuggee stops (breakpoint, step, exception) or exits. Returns reason, location with source line, top 10 stack frames and new program output.',
+    inputSchema: { timeout_ms: z.number().int().min(100).max(600000).optional().describe('Default 30000.') },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  (args) => forward('debugWaitForStop', args, (args.timeout_ms ?? 30000) + 20000),
+);
+
+server.registerTool(
+  'debug_get_variables',
+  {
+    description: 'Locals and arguments of a stack frame while stopped (values truncated to 200 chars). depth > 1 expands objects.',
+    inputSchema: {
+      frame: z.number().int().min(0).optional().describe('Frame index from the stack (default 0 = top).'),
+      depth: z.number().int().min(1).max(4).optional().describe('Default 1.'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  (args) => forward('debugGetVariables', args),
+);
+
+server.registerTool(
+  'debug_evaluate',
+  {
+    description: 'Evaluate an expression in a stopped frame (like the Debug Console). Can call functions, so it may have side effects.',
+    inputSchema: { expression: z.string().min(1), frame: z.number().int().min(0).optional() },
+    annotations: debugAnn,
+  },
+  (args) => forward('debugEvaluate', args),
+);
+
+server.registerTool(
+  'debug_step',
+  {
+    description: 'Step over/into/out of the current line, or continue; then waits for the next stop and returns it like debug_wait_for_stop.',
+    inputSchema: {
+      kind: z.enum(['over', 'into', 'out', 'continue']),
+      timeout_ms: z.number().int().min(100).max(600000).optional().describe('Default 10000 (30000 for continue).'),
+    },
+    annotations: debugAnn,
+  },
+  (args) => forward('debugStep', args, (args.timeout_ms ?? 30000) + 20000),
+);
+
+server.registerTool(
+  'debug_stop',
+  {
+    description: "Stop the debug session and remove the bridge's breakpoints. Returns exit code and the tail of program output.",
+    inputSchema: {},
+    annotations: debugAnn,
+  },
+  () => forward('debugStop', {}),
+);
+
 await server.connect(new StdioServerTransport());

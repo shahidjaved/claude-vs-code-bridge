@@ -101,6 +101,27 @@ test('list_tests and run_tests (vitest) report the deliberate failure with file:
   assert.match(filtered.text, /1 passed, 0 failed/);
 });
 
+test('debugger: conditional breakpoint, variables, evaluate, step, continue, cleanup', async () => {
+  const bp = await call('debugSetBreakpoints', { path: 'src/debug_demo.ts', lines: [4], condition: 'v === 3' });
+  assert.match(bp.text, /4 \| total \+= v;/);
+  const start = await call('debugStart', { program: 'src/debug_demo.ts', wait_ms: 15000 });
+  assert.match(start.text, /Stopped: breakpoint.* at src\/debug_demo\.ts:4/);
+  const vars = await call('debugGetVariables', {});
+  assert.match(vars.text, /v: number = 3/);
+  const ev = await call('debugEvaluate', { expression: 'total + 100' });
+  assert.match(ev.text, /= 103/);
+  const step = await call('debugStep', { kind: 'over' });
+  assert.match(step.text, /^Stopped: step/);
+  const end = await call('debugStep', { kind: 'continue' });
+  assert.match(end.text, /terminated/i);
+  assert.match(end.text, /result=10/);
+  // Session ended: the bridge's breakpoint must already be gone.
+  await new Promise((r) => setTimeout(r, 500));
+  const left = await call('debugClearBreakpoints', {});
+  assert.match(left.text, /Removed 0 breakpoints/);
+  await call('debugStop', {});
+});
+
 export async function run(): Promise<void> {
   const ext = vscode.extensions.all.find((e) => e.packageJSON?.name === 'claude-vscode-bridge');
   await ext?.activate();

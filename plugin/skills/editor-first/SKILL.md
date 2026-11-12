@@ -1,6 +1,6 @@
 ---
 name: editor-first
-description: Use whenever reading, searching, checking, refactoring or testing code in Python, C#, TypeScript or JavaScript while the VS Code bridge is available. Routes error checks, symbol lookup, usages, renames, quick fixes and test runs to VS Code bridge tools instead of tsc/eslint/pyright/mypy/dotnet build/grep/rg/sed/pytest/dotnet test/vitest/jest.
+description: Use whenever reading, searching, checking, refactoring, testing or debugging code in Python, C#, TypeScript or JavaScript while the VS Code bridge is available. Routes error checks, symbol lookup, usages, renames, quick fixes, test runs and debugging to VS Code bridge tools instead of tsc/eslint/pyright/mypy/dotnet build/grep/rg/sed/pytest/dotnet test/vitest/jest/print-debugging.
 ---
 
 # Editor-first code work
@@ -22,6 +22,15 @@ The `vscode` MCP server (tools named `mcp__plugin_vscode-bridge_vscode__*`) answ
 | Tidy imports / format | `organize_imports`, `format_document` | isort, prettier, black, dotnet format on one file |
 | Run tests | `run_tests` (narrow with `paths`, `names`, or `changed_only: true`) | `pytest`, `dotnet test`, `npx vitest run`, `npx jest`, `node --test`, `npm test` |
 | See which tests exist | `list_tests` | `pytest --collect-only`, `dotnet test --list-tests` |
+| Find out why code misbehaves at runtime | debugger: `debug_set_breakpoints` → `debug_start` → `debug_get_variables` / `debug_evaluate` / `debug_step` → `debug_stop` | adding print/console.log statements and rerunning |
+
+## Debugging workflow
+
+1. Set breakpoints first with `debug_set_breakpoints` (`{ path, lines, condition? }`). A condition such as `i == 3` skips straight to the interesting iteration.
+2. Start with `debug_start`: pass `program` for a file (Python, JS/TS, or a C# `.cs`/`.csproj`, which is built first) or `config` for a `.vscode/launch.json` entry. It returns the first stop (location, source line, top stack frames) or "running".
+3. While stopped: `debug_get_variables` (`frame`, `depth`), `debug_evaluate`, and `debug_step` (`over`/`into`/`out`/`continue`). Each step returns the next stop, or the exit code and program output.
+4. Always finish with `debug_stop`. Breakpoints the bridge set are removed when the session ends; the user's own breakpoints are never touched.
+5. `debug_evaluate` can call functions; avoid expressions with side effects unless you mean them.
 
 ## Workflow
 

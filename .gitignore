@@ -16,3 +16,5 @@ fixtures/csharp-tests/bin/
 fixtures/csharp-tests/obj/
 TestResults/
 .pytest_cache/
+fixtures/csharp-debug/bin/
+fixtures/csharp-debug/obj/

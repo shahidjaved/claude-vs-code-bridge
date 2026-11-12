@@ -101,6 +101,46 @@ export interface RunTestsParams {
   timeout_ms?: number;
 }
 
+export interface DebugStartParams {
+  /** Name of a configuration in .vscode/launch.json. */
+  config?: string;
+  /** File to run (.py, .js/.ts, .cs/.csproj/.dll); default: the active editor's file. */
+  program?: string;
+  args?: string[];
+  stop_on_entry?: boolean;
+  /** How long to wait for the first stop before returning (default 5000; 0 = return at once). */
+  wait_ms?: number;
+}
+
+export interface DebugBreakpointsParams {
+  path: string;
+  lines: number[];
+  condition?: string;
+}
+
+export interface DebugClearBreakpointsParams {
+  path?: string;
+}
+
+export interface DebugWaitParams {
+  timeout_ms?: number;
+}
+
+export interface DebugVariablesParams {
+  frame?: number;
+  depth?: number;
+}
+
+export interface DebugEvaluateParams {
+  expression: string;
+  frame?: number;
+}
+
+export interface DebugStepParams {
+  kind: 'over' | 'into' | 'out' | 'continue';
+  timeout_ms?: number;
+}
+
 export interface MethodParams {
   status: StatusParams;
   getDiagnostics: GetDiagnosticsParams;
@@ -117,6 +157,14 @@ export interface MethodParams {
   formatDocument: FormatDocumentParams;
   listTests: ListTestsParams;
   runTests: RunTestsParams;
+  debugStart: DebugStartParams;
+  debugSetBreakpoints: DebugBreakpointsParams;
+  debugClearBreakpoints: DebugClearBreakpointsParams;
+  debugWaitForStop: DebugWaitParams;
+  debugGetVariables: DebugVariablesParams;
+  debugEvaluate: DebugEvaluateParams;
+  debugStep: DebugStepParams;
+  debugStop: Record<string, never>;
 }
 
 export type Method = keyof MethodParams;
@@ -137,6 +185,14 @@ export const METHODS: readonly Method[] = [
   'formatDocument',
   'listTests',
   'runTests',
+  'debugStart',
+  'debugSetBreakpoints',
+  'debugClearBreakpoints',
+  'debugWaitForStop',
+  'debugGetVariables',
+  'debugEvaluate',
+  'debugStep',
+  'debugStop',
 ];
 
 export interface DiagnosticCounts {
