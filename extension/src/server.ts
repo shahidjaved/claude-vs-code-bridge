@@ -4,12 +4,16 @@ import * as net from 'node:net';
 import * as vscode from 'vscode';
 import { discoveryDir, discoveryFileFor, pipePathFor, workspaceHash } from '../../shared/discovery.ts';
 import { METHODS, PROTOCOL_VERSION, RPC_ERRORS, type DiscoveryInfo, type Method, type MethodParams, type RpcResponse, type ToolResult } from '../../shared/protocol.ts';
-import { DiagnosticsTracker, getDiagnostics } from './handlers/diagnostics.ts';
+import { getDiagnostics } from './handlers/diagnostics.ts';
 import { findReferences, findSymbol, getCallHierarchy, getOutline, getTypeInfo, goToDefinition, status } from './handlers/navigation.ts';
 import { CodeActionCache, applyCodeAction, formatDocument, getCodeActions, organizeImports, renameSymbol } from './handlers/refactor.ts';
-import type { DebugManager } from './handlers/debug.ts';
 import { listTests, runTests, testTimeoutMs } from './handlers/tests.ts';
 import { UserError, type HandlerContext } from './util/vsc.ts';
+import { categoryFor } from '../../shared/policy.ts';
+import { filesFromEditText, summarizeParams } from './activity/summarize.ts';
+import type { ApprovalOutcome } from './activity/log.ts';
+import { approvalTimeoutMs } from './security/policyService.ts';
+import type { WindowServices } from './services.ts';
 
 const MAX_MESSAGE_BYTES = 1024 * 1024;
 
@@ -28,8 +32,14 @@ export class BridgeServer implements vscode.Disposable {
   readonly folder: vscode.WorkspaceFolder;
   private readonly version: string;
   private readonly log: vscode.LogOutputChannel;
+  private readonly services: WindowServices;
+  /** Requests answered since start, and when the last one arrived (for the panel). */
+  requestsServed = 0;
+  lastRequestAt = 0;
 
-  constructor(folder: vscode.WorkspaceFolder, version: string, log: vscode.LogOutputChannel, tracker: DiagnosticsTracker, debug: DebugManager) {
+  constructor(folder: vscode.WorkspaceFolder, version: string, log: vscode.LogOutputChannel, services: WindowServices) {
+    const { tracker, debug } = services;
+    this.services = services;
     this.folder = folder;
     this.version = version;
     this.log = log;
@@ -108,6 +118,7 @@ export class BridgeServer implements vscode.Disposable {
       pid: process.pid,
       version: this.version,
       protocol: PROTOCOL_VERSION,
+      approvalTimeoutMs: approvalTimeoutMs(),
     };
     mkdirSync(discoveryDir(), { recursive: true, mode: 0o700 });
     writeFileSync(discoveryFileFor(this.hash), JSON.stringify(info, null, 2), { mode: 0o600 });
@@ -185,6 +196,21 @@ export class BridgeServer implements vscode.Disposable {
       return;
     }
     const params = (req.params && typeof req.params === 'object' ? req.params : {}) as MethodParams[typeof method];
+    this.requestsServed++;
+    this.lastRequestAt = Date.now();
+    const category = categoryFor(method, params);
+    const summary = summarizeParams(method, params);
+    const record = (approval: ApprovalOutcome, durationMs: number, ok: boolean, error?: string, files?: string[]): void => {
+      this.services.activity.add({ time: Date.now(), folder: this.folder.name, method, category, summary, approval, durationMs, ok, ...(error ? { error } : {}), ...(files?.length ? { files } : {}) });
+    };
+    // Approval comes first; the request timeout starts only once the call may run.
+    const gate = await this.services.policy.check(this.folder.name, method, category, summary);
+    if (!gate.allowed) {
+      const text = gate.message ?? 'APPROVAL_DENIED.';
+      this.send(socket, { jsonrpc: '2.0', id, result: { text, isError: true } });
+      record(gate.approval, 0, false, text);
+      return;
+    }
     let timeoutMs = vscode.workspace.getConfiguration('claudeBridge').get<number>('requestTimeoutMs', 15000);
     if (method === 'getDiagnostics') timeoutMs += Number((params as MethodParams['getDiagnostics']).wait_ms ?? 3000);
     // Test runs enforce their own (longer) timeout and kill the runner; leave headroom for that.
@@ -203,15 +229,16 @@ export class BridgeServer implements vscode.Disposable {
         }),
       ]);
       this.send(socket, { jsonrpc: '2.0', id, result });
-      this.log.debug(`${method} ok in ${Date.now() - started} ms`);
+      record(gate.approval, Date.now() - started, !result.isError, result.isError ? result.text : undefined, category === 'edit' ? filesFromEditText(result.text) : undefined);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (err instanceof UserError) {
         this.send(socket, { jsonrpc: '2.0', id, result: { text: message, isError: true } });
-        this.log.debug(`${method} user error in ${Date.now() - started} ms`);
+        record(gate.approval, Date.now() - started, false, message);
       } else {
         this.log.error(`${method} failed: ${err instanceof Error ? (err.stack ?? message) : message}`);
         this.send(socket, { jsonrpc: '2.0', id, error: { code: RPC_ERRORS.internal, message: `${method} failed: ${message}` } });
+        record(gate.approval, Date.now() - started, false, message);
       }
     } finally {
       if (timer) clearTimeout(timer);

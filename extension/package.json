@@ -72,6 +72,39 @@
           "default": 50,
           "minimum": 1,
           "description": "Default cap on results returned per tool call."
+        },
+        "claudeBridge.permissions": {
+          "type": "object",
+          "scope": "application",
+          "markdownDescription": "What Claude may do through the bridge without asking, per category: `allow`, `ask` (a VS Code notification and the Claude Bridge panel ask you), or `deny`. Read-only tools are always allowed. User settings only: a workspace cannot change this.",
+          "properties": {
+            "edit": { "type": "string", "enum": ["allow", "ask", "deny"], "default": "ask", "description": "rename_symbol, apply_code_action, organize_imports, format_document (dry runs are reads)." },
+            "test": { "type": "string", "enum": ["allow", "ask", "deny"], "default": "allow", "description": "list_tests, run_tests, validate_changes." },
+            "debug": { "type": "string", "enum": ["allow", "ask", "deny"], "default": "allow", "description": "debug_* tools (they run your program)." },
+            "run": { "type": "string", "enum": ["allow", "ask", "deny"], "default": "ask", "description": "run_task, terminate_task, run_in_terminal, validate_changes with a task." },
+            "command": { "type": "string", "enum": ["allow", "ask", "deny"], "default": "ask", "description": "execute_command (some commands are always blocked)." },
+            "ui": { "type": "string", "enum": ["allow", "ask", "deny"], "default": "allow", "description": "show_in_editor, show_diff." }
+          },
+          "additionalProperties": false,
+          "default": { "edit": "ask", "test": "allow", "debug": "allow", "run": "ask", "command": "ask", "ui": "allow" }
+        },
+        "claudeBridge.approvalTimeoutMs": {
+          "type": "number",
+          "scope": "application",
+          "default": 120000,
+          "minimum": 10000,
+          "description": "How long a call waits for your approval before it is denied."
+        },
+        "claudeBridge.events.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Record editor, document, diagnostics, task, terminal, debug and workspace events for get_recent_events (names and paths only, never file contents)."
+        },
+        "claudeBridge.events.categories": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["editor", "document", "diagnostics", "task", "terminal", "debug", "workspace"] },
+          "default": ["editor", "document", "diagnostics", "task", "terminal", "debug", "workspace"],
+          "description": "Which event categories to record."
         }
       }
     }

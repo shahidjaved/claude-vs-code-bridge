@@ -1,19 +1,23 @@
 import * as vscode from 'vscode';
 import { DebugManager } from './handlers/debug.ts';
 import { DiagnosticsTracker } from './handlers/diagnostics.ts';
+import { ActivityLog } from './activity/log.ts';
+import { PolicyService } from './security/policyService.ts';
 import { BridgeServer } from './server.ts';
+import type { WindowServices } from './services.ts';
 
 const servers = new Map<string, BridgeServer>();
 let log: vscode.LogOutputChannel;
 let tracker: DiagnosticsTracker;
 let debugManager: DebugManager;
+let services: WindowServices;
 let version = '0.0.0';
 
 async function startFor(folder: vscode.WorkspaceFolder): Promise<void> {
   if (folder.uri.scheme !== 'file') return;
   const key = folder.uri.toString();
   if (servers.has(key)) return;
-  const server = new BridgeServer(folder, version, log, tracker, debugManager);
+  const server = new BridgeServer(folder, version, log, services);
   servers.set(key, server);
   try {
     await server.start();
@@ -44,7 +48,12 @@ export function activate(context: vscode.ExtensionContext): void {
   tracker = new DiagnosticsTracker();
   // One manager per window: debug sessions belong to the window, not to a workspace folder.
   debugManager = new DebugManager();
+  const policy = new PolicyService();
+  // Audit log: one content-free line per call (paths and command lines only).
+  const activity = new ActivityLog((line) => log.info(line));
+  services = { tracker, debug: debugManager, policy, activity };
   context.subscriptions.push(
+    policy,
     log,
     tracker,
     debugManager,

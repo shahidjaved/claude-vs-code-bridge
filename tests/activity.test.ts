@@ -56,3 +56,11 @@ test('ActivityLog filters by folder and time, and notifies listeners', () => {
   log.clear();
   assert.equal(log.entries().length, 0);
 });
+
+test('filesFromEditText reads the changed-file list edit tools print', async () => {
+  const { filesFromEditText } = await import('../extension/src/activity/summarize.ts');
+  const text = 'Renamed "a" → "b". Changed 2 files (saved):\n  src/a.ts  (1 edit, 1 line)\n  src/b c.ts  (3 edits, 2 lines)';
+  assert.deepEqual(filesFromEditText(text), ['src/a.ts', 'src/b c.ts']);
+  assert.deepEqual(filesFromEditText('Applied "Remove unused". Changed 1 file (saved):\n  src/x.py'), ['src/x.py']);
+  assert.deepEqual(filesFromEditText('Dry run: would change: src/a.ts (1 edit)'), []);
+});

@@ -26,3 +26,17 @@ export function summarizeParams(method: Method, params: unknown): string {
   if (p.dry_run === true) parts.push('(dry run)');
   return parts.join(' ');
 }
+
+/** Files listed by an edit tool's "Changed N files (saved):" block (see formatChangedFiles). */
+export function filesFromEditText(text: string): string[] {
+  const at = text.search(/Changed \d+ files? \(saved\):\n/);
+  if (at < 0) return [];
+  const out: string[] = [];
+  for (const line of text.slice(at).split('\n').slice(1)) {
+    // formatChangedFiles adds "(n edits, n lines)"; code actions list bare paths.
+    const m = /^ {2}(\S.*?)(?: {2}\(\d+ edits?, \d+ lines?\))?$/.exec(line);
+    if (!m) break;
+    out.push(m[1]);
+  }
+  return out;
+}

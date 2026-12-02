@@ -76,6 +76,26 @@ test('rename_symbol dry run then apply', async () => {
   }
 });
 
+const ALLOW_ALL = { edit: 'allow', test: 'allow', debug: 'allow', run: 'allow', command: 'allow', ui: 'allow' };
+const setPolicy = (p: Record<string, string>): Thenable<void> => vscode.workspace.getConfiguration('claudeBridge').update('permissions', p, vscode.ConfigurationTarget.Global);
+
+test('policy: a denied category refuses the edit, dry runs still work', async () => {
+  const root = vscode.workspace.workspaceFolders![0].uri.fsPath;
+  const file = path.join(root, 'src/math.ts');
+  const before = readFileSync(file, 'utf8');
+  await setPolicy({ ...ALLOW_ALL, edit: 'deny' });
+  try {
+    const denied = await call('renameSymbol', { path: 'src/math.ts', symbol: 'add', new_name: 'sum3' });
+    assert.equal(denied.isError, true);
+    assert.match(denied.text, /^APPROVAL_DENIED: rename_symbol is blocked by policy/);
+    assert.equal(readFileSync(file, 'utf8'), before);
+    const dry = await call('renameSymbol', { path: 'src/math.ts', symbol: 'add', new_name: 'sum3', dry_run: true });
+    assert.match(dry.text, /would change 4 files/);
+  } finally {
+    await setPolicy(ALLOW_ALL);
+  }
+});
+
 test('code action removes the unused import', async () => {
   const root = vscode.workspace.workspaceFolders![0].uri.fsPath;
   const file = path.join(root, 'src/app.ts');
@@ -142,6 +162,8 @@ test('debugger: exceptions (ESM crash hint, break_on_exception all, launch.json 
 export async function run(): Promise<void> {
   const ext = vscode.extensions.all.find((e) => e.packageJSON?.name === 'claude-vscode-bridge');
   await ext?.activate();
+  // The suite exercises edit/run/command tools without anyone to click "Allow".
+  await setPolicy(ALLOW_ALL);
   let failed = 0;
   for (const t of tests) {
     try {
