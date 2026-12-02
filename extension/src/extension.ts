@@ -2,6 +2,9 @@ import * as vscode from 'vscode';
 import { DebugManager } from './handlers/debug.ts';
 import { DiagnosticsTracker } from './handlers/diagnostics.ts';
 import { ActivityLog } from './activity/log.ts';
+import { DiagnosticBaselines } from './events/baseline.ts';
+import { EventRing } from './events/ring.ts';
+import { EventSources } from './events/sources.ts';
 import { PolicyService } from './security/policyService.ts';
 import { BridgeServer } from './server.ts';
 import type { WindowServices } from './services.ts';
@@ -51,9 +54,12 @@ export function activate(context: vscode.ExtensionContext): void {
   const policy = new PolicyService();
   // Audit log: one content-free line per call (paths and command lines only).
   const activity = new ActivityLog((line) => log.info(line));
-  services = { tracker, debug: debugManager, policy, activity };
+  const events = new EventRing();
+  const baselines = new DiagnosticBaselines();
+  services = { tracker, debug: debugManager, policy, activity, events, baselines };
   context.subscriptions.push(
     policy,
+    new EventSources(events, baselines),
     log,
     tracker,
     debugManager,

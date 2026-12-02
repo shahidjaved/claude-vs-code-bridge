@@ -7,6 +7,7 @@ import { METHODS, PROTOCOL_VERSION, RPC_ERRORS, type DiscoveryInfo, type Method,
 import { getDiagnostics } from './handlers/diagnostics.ts';
 import { findReferences, findSymbol, getCallHierarchy, getOutline, getTypeInfo, goToDefinition, status } from './handlers/navigation.ts';
 import { CodeActionCache, applyCodeAction, formatDocument, getCodeActions, organizeImports, renameSymbol } from './handlers/refactor.ts';
+import { getRecentEvents } from './handlers/events.ts';
 import { listTests, runTests, testTimeoutMs } from './handlers/tests.ts';
 import { UserError, type HandlerContext } from './util/vsc.ts';
 import { categoryFor } from '../../shared/policy.ts';
@@ -75,6 +76,7 @@ export class BridgeServer implements vscode.Disposable {
       debugEvaluate: (p) => debug.evaluate(p),
       debugStep: (p) => debug.step(ctx(), p),
       debugStop: () => debug.stop(),
+      getRecentEvents: async (p) => getRecentEvents(ctx(), services.events, p),
     };
   }
 

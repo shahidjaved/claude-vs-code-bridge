@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import type { DiagnosticCounts, GetDiagnosticsParams, Severity, ToolResult } from '../../../shared/protocol.ts';
+import type { BaselineItem, DiagnosticCounts, GetDiagnosticsParams, Severity, ToolResult } from '../../../shared/protocol.ts';
 import { CSharpReadiness } from '../util/csharpReadiness.ts';
 import { isInside } from '../util/paths.ts';
 import { EXCLUDE_GLOB, SOURCE_GLOB, UserError, rel, uriFor, type HandlerContext } from '../util/vsc.ts';
@@ -141,6 +141,20 @@ export function formatDiagnostic(path: string, d: vscode.Diagnostic): string {
   const tag = [d.source, codeOf(d)].filter(Boolean).join(' ');
   const msg = d.message.replace(/\s*\r?\n\s*/g, ' ').trim();
   return `${path}:${d.range.start.line + 1}:${d.range.start.character + 1} ${severityOf(d)}${tag ? ` [${tag}]` : ''} ${msg}`;
+}
+
+/** A file's current diagnostics, reduced for before/after comparison. */
+export function baselineItemsOf(uri: vscode.Uri): BaselineItem[] {
+  return vscode.languages.getDiagnostics(uri).map((d) => {
+    const code = codeOf(d);
+    return {
+      line: d.range.start.line + 1,
+      severity: severityOf(d),
+      message: d.message.replace(/\s*\r?\n\s*/g, ' ').trim(),
+      ...(d.source ? { source: d.source } : {}),
+      ...(code ? { code } : {}),
+    };
+  });
 }
 
 function plural(n: number, word: string): string {

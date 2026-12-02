@@ -1,7 +1,7 @@
 // Integration tests that run inside VS Code. They talk to the bridge exactly like the MCP server
 // does (discovery file + socket + token), against fixtures/typescript.
 import * as assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync as fsReadFileSync, writeFileSync as fsWriteFileSync } from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { callBridge } from '../../../shared/client.ts';
@@ -15,6 +15,23 @@ const test = (name: string, fn: () => Promise<void>): void => {
 };
 
 let info: DiscoveryInfo;
+
+/** Windows briefly locks a file right after VS Code saves it (EBUSY); retry fs calls for a few seconds. */
+function retryFs<T>(fn: () => T): T {
+  for (let i = 0; ; i++) {
+    try {
+      return fn();
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EBUSY' || i >= 50) throw err;
+      const until = Date.now() + 100;
+      while (Date.now() < until) {
+        // busy-wait: callers are synchronous fs helpers
+      }
+    }
+  }
+}
+const readFileSync = (f: string, enc: 'utf8'): string => retryFs(() => fsReadFileSync(f, enc));
+const writeFileSync = (f: string, data: string): void => retryFs(() => fsWriteFileSync(f, data));
 const call = <M extends Method>(method: M, params: MethodParams[M]): Promise<ToolResult> => callBridge(info, method, params, 20000);
 
 test('discovery file is written and status answers', async () => {
@@ -108,6 +125,31 @@ test('code action removes the unused import', async () => {
     assert.doesNotMatch(readFileSync(file, 'utf8'), /unusedHelper/);
   } finally {
     writeFileSync(file, original);
+  }
+});
+
+test('get_recent_events records saves and edits without file contents', async () => {
+  const start = await call('getRecentEvents', { limit: 1 });
+  const since = Number(/next since: (\d+)/.exec(start.text)?.[1] ?? 0);
+  const root = vscode.workspace.workspaceFolders![0].uri.fsPath;
+  const file = path.join(root, 'src/math.ts');
+  const before = readFileSync(file, 'utf8');
+  const doc = await vscode.workspace.openTextDocument(file);
+  try {
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(doc.uri, doc.positionAt(doc.getText().length), '// marker-xyz\n');
+    await vscode.workspace.applyEdit(edit);
+    await doc.save();
+    await new Promise((r) => setTimeout(r, 2500));
+    const r = await call('getRecentEvents', { since });
+    assert.match(r.text, /document saved src\/math\.ts/);
+    assert.match(r.text, /document edited src\/math\.ts \(1 change\)/);
+    assert.doesNotMatch(r.text, /marker-xyz/);
+    const onlyTasks = await call('getRecentEvents', { since, categories: ['task'] });
+    assert.doesNotMatch(onlyTasks.text, /document/);
+  } finally {
+    writeFileSync(file, before);
+    await new Promise((r) => setTimeout(r, 1000));
   }
 });
 
