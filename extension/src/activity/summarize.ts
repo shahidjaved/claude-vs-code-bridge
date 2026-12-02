@@ -1,0 +1,28 @@
+// One-line, content-free summaries of a call's parameters for the audit log and the panel.
+// Only names, paths and command lines are kept: never file text, expressions, conditions or args.
+import type { Method } from '../../../shared/protocol.ts';
+
+const KEEP = ['path', 'symbol', 'line', 'query', 'name', 'source', 'config', 'program', 'filter', 'task', 'new_name', 'kind', 'id', 'against', 'cwd'] as const;
+const COMMAND_METHODS = new Set<string>(['runInTerminal', 'executeCommand']);
+
+function cut(s: string, max: number): string {
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+export function summarizeParams(method: Method, params: unknown): string {
+  if (!params || typeof params !== 'object') return '';
+  const p = params as Record<string, unknown>;
+  const parts: string[] = [];
+  if (COMMAND_METHODS.has(method) && typeof p.command === 'string') parts.push(cut(p.command.replace(/\s+/g, ' '), 120));
+  if (Array.isArray(p.paths) && p.paths.length) {
+    const shown = p.paths.slice(0, 3).map((x) => cut(String(x), 80));
+    parts.push(shown.join(', ') + (p.paths.length > 3 ? ` +${p.paths.length - 3}` : ''));
+  }
+  for (const k of KEEP) {
+    const v = p[k];
+    if (typeof v === 'string' || typeof v === 'number') parts.push(cut(String(v), 80));
+  }
+  if (Array.isArray(p.names) && p.names.length) parts.push(`${p.names.length} name(s)`);
+  if (p.dry_run === true) parts.push('(dry run)');
+  return parts.join(' ');
+}
