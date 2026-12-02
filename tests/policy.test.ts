@@ -57,3 +57,11 @@ test('command denylist: exact ids and prefixes', () => {
   assert.ok(!isDeniedCommand('editor.action.formatDocument'));
   assert.ok(!isDeniedCommand('git.openChange'));
 });
+
+test('describePolicy: one line per status, session approvals marked', async () => {
+  const { describePolicy, DEFAULT_POLICY } = await import('../shared/policy.ts');
+  assert.equal(
+    describePolicy(DEFAULT_POLICY, new Set(['run'])),
+    'Permissions: read allow, edit ask, test allow, debug allow, run ask (allowed this session), command ask, ui allow',
+  );
+});

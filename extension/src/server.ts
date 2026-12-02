@@ -16,10 +16,10 @@ import { runInTerminal, runInTerminalTimeoutMs } from './handlers/terminal.ts';
 import { gitChanges } from './util/git.ts';
 import { listTests, runTests, testTimeoutMs } from './handlers/tests.ts';
 import { UserError, type HandlerContext } from './util/vsc.ts';
-import { categoryFor } from '../../shared/policy.ts';
+import { categoryFor, describePolicy } from '../../shared/policy.ts';
 import { filesFromEditText, summarizeParams } from './activity/summarize.ts';
 import type { ApprovalOutcome } from './activity/log.ts';
-import { approvalTimeoutMs } from './security/policyService.ts';
+import { approvalTimeoutMs, currentPolicy } from './security/policyService.ts';
 import type { WindowServices } from './services.ts';
 
 const MAX_MESSAGE_BYTES = 1024 * 1024;
@@ -59,7 +59,7 @@ export class BridgeServer implements vscode.Disposable {
       log,
     });
     this.handlers = {
-      status: () => status(ctx(), version, tracker.csharp.describe()),
+      status: () => status(ctx(), version, tracker.csharp.describe(), describePolicy(currentPolicy(), services.policy.sessionAllowed)),
       getDiagnostics: (p) => getDiagnostics(ctx(), tracker, p),
       findSymbol: (p) => findSymbol(ctx(), p),
       getOutline: (p) => getOutline(ctx(), p),

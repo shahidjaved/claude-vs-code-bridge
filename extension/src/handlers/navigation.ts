@@ -39,10 +39,11 @@ const LANGUAGE_EXTENSIONS: { id: string; label: string }[] = [
   { id: 'dbaeumer.vscode-eslint', label: 'ESLint' },
 ];
 
-export async function status(ctx: HandlerContext, bridgeVersion: string, csharpState: string): Promise<ToolResult> {
+export async function status(ctx: HandlerContext, bridgeVersion: string, csharpState: string, policyLine: string): Promise<ToolResult> {
   const lines = [
     `Workspace: ${ctx.root}`,
     `VS Code ${vscode.version}, bridge ${bridgeVersion}, extension host pid ${process.pid}`,
+    policyLine,
     'Language extensions:',
   ];
   for (const { id, label } of LANGUAGE_EXTENSIONS) {

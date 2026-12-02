@@ -43,6 +43,7 @@ test('discovery file is written and status answers', async () => {
   info = found;
   const r = await call('status', {});
   assert.match(r.text, /TypeScript\/JavaScript \(built-in\)/);
+  assert.match(r.text, /^Permissions: read allow, edit \w+/m);
 });
 
 test('rejects a bad token', async () => {

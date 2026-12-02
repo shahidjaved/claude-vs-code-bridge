@@ -142,6 +142,12 @@ export function decide(category: Category, policy: Readonly<Policy>, sessionAllo
   return d;
 }
 
+/** bridge_status line: each category's decision, with session approvals marked. */
+export function describePolicy(policy: Readonly<Policy>, sessionAllowed: ReadonlySet<Category>): string {
+  const parts = CATEGORIES.map((c) => `${c} ${policy[c]}${policy[c] === 'ask' && sessionAllowed.has(c) ? ' (allowed this session)' : ''}`);
+  return `Permissions: ${parts.join(', ')}`;
+}
+
 /** Commands execute_command never runs. Every entry is a prefix: `git.commit` also blocks `git.commitStaged`. */
 export const COMMAND_DENYLIST: readonly string[] = [
   'workbench.action.terminal.sendSequence',
