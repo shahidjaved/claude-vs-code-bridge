@@ -2,7 +2,7 @@
 // All lines and columns are 1-based. Paths are workspace-relative with forward slashes
 // (absolute paths are also accepted on input).
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export type Severity = 'error' | 'warning' | 'info' | 'hint';
 
@@ -16,6 +16,22 @@ export interface PositionInput {
   column?: number;
   /** Symbol name such as `UserService.get_user`. */
   symbol?: string;
+}
+
+/** Any JSON value (execute_command arguments). */
+export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+
+export type EventCategory = 'editor' | 'document' | 'diagnostics' | 'task' | 'terminal' | 'debug' | 'workspace';
+
+export const EVENT_CATEGORIES: readonly EventCategory[] = ['editor', 'document', 'diagnostics', 'task', 'terminal', 'debug', 'workspace'];
+
+/** One diagnostic reduced to what before/after comparisons need (1-based line). */
+export interface BaselineItem {
+  line: number;
+  severity: Severity;
+  message: string;
+  source?: string;
+  code?: string;
 }
 
 export interface StatusParams {
@@ -209,6 +225,8 @@ export interface ToolResult {
   text: string;
   isError?: boolean;
   counts?: DiagnosticCounts;
+  /** Workspace-relative files the call changed (edit tools), for the activity log. */
+  files?: string[];
 }
 
 export interface RpcRequest<M extends Method = Method> {
@@ -249,4 +267,6 @@ export interface DiscoveryInfo {
   pid: number;
   version: string;
   protocol: number;
+  /** How long the extension waits for a user approval (ms); clients add it to their timeout. */
+  approvalTimeoutMs?: number;
 }

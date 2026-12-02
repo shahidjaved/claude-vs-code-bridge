@@ -55,6 +55,7 @@ function readDiscovery(file: string): DiscoveryInfo | undefined {
       pid: raw.pid,
       version: typeof raw.version === 'string' ? raw.version : 'unknown',
       protocol: typeof raw.protocol === 'number' ? raw.protocol : 0,
+      ...(typeof raw.approvalTimeoutMs === 'number' ? { approvalTimeoutMs: raw.approvalTimeoutMs } : {}),
     };
   } catch {
     return undefined;
