@@ -8,6 +8,7 @@ import { EventSources } from './events/sources.ts';
 import { PolicyService } from './security/policyService.ts';
 import { BridgeServer } from './server.ts';
 import type { WindowServices } from './services.ts';
+import { ActivityPanel } from './views/activityPanel.ts';
 
 const servers = new Map<string, BridgeServer>();
 let log: vscode.LogOutputChannel;
@@ -15,6 +16,7 @@ let tracker: DiagnosticsTracker;
 let debugManager: DebugManager;
 let services: WindowServices;
 let version = '0.0.0';
+let panel: ActivityPanel | undefined;
 
 async function startFor(folder: vscode.WorkspaceFolder): Promise<void> {
   if (folder.uri.scheme !== 'file') return;
@@ -57,7 +59,11 @@ export function activate(context: vscode.ExtensionContext): void {
   const events = new EventRing();
   const baselines = new DiagnosticBaselines();
   services = { tracker, debug: debugManager, policy, activity, events, baselines };
+  panel = new ActivityPanel(activity, policy, () =>
+    [...servers.values()].map((s) => ({ folder: s.folder.name, pipe: s.pipe, requests: s.requestsServed, lastRequestAt: s.lastRequestAt })),
+  );
   context.subscriptions.push(
+    panel,
     policy,
     new EventSources(events, baselines),
     log,
@@ -66,7 +72,7 @@ export function activate(context: vscode.ExtensionContext): void {
     { dispose: stopAll },
     vscode.workspace.onDidChangeWorkspaceFolders((e) => {
       e.removed.forEach(stopFor);
-      e.added.forEach((f) => void startFor(f));
+      void Promise.all(e.added.map(startFor)).then(() => panel?.refresh());
     }),
     vscode.commands.registerCommand('claudeBridge.showStatus', () => {
       const lines = [...servers.values()].map((s) => `${s.folder.name}: ${s.pipe}`);
@@ -76,11 +82,12 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('claudeBridge.restart', async () => {
       stopAll();
       await startAll();
+      panel?.refresh();
       void vscode.window.showInformationMessage('Claude Bridge restarted.');
     }),
   );
   // Starting servers is cheap (one listen per folder); do it without blocking activation.
-  void startAll();
+  void startAll().then(() => panel?.refresh());
 }
 
 export function deactivate(): void {

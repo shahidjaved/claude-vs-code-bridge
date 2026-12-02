@@ -113,6 +113,21 @@ test('policy: a denied category refuses the edit, dry runs still work', async ()
   }
 });
 
+test('policy ask: the panel Deny command answers a pending approval', async () => {
+  await setPolicy({ ...ALLOW_ALL, run: 'ask' });
+  try {
+    const pending = call('runTask', { name: 'fail' });
+    // Approval ids are per window and start at 1; nothing has asked before this test.
+    await new Promise((r) => setTimeout(r, 500));
+    for (let id = 1; id <= 5; id++) await vscode.commands.executeCommand('claudeBridge.deny', { id: `approval-${id}`, label: '', approvalId: id });
+    const r = await pending;
+    assert.equal(r.isError, true);
+    assert.match(r.text, /^APPROVAL_DENIED/);
+  } finally {
+    await setPolicy(ALLOW_ALL);
+  }
+});
+
 test('code action removes the unused import', async () => {
   const root = vscode.workspace.workspaceFolders![0].uri.fsPath;
   const file = path.join(root, 'src/app.ts');
