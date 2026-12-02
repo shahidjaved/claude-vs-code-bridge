@@ -11,6 +11,8 @@ The bridge connects Claude Code to the language servers, test runners and debugg
 | `sed -i 's/old/new/'` across files | `rename_symbol` (semantic, every reference) |
 | `pytest`, `dotnet test`, `npx vitest`, `npx jest`, `npm test` | `run_tests` (only the failures, with `file:line`) |
 | adding `print` / `console.log` and rerunning | `debug_*` tools (breakpoints, variables, exceptions) |
+| asking you to paste what you're looking at | `understand_current_context` (active file, selection, errors, git changes) |
+| running the build and tests by hand before finishing | `validate_changes` (new problems since the change began, plus affected tests) |
 
 It supports **Python, C#, TypeScript and JavaScript**. The design is cross-platform; it has been verified end to end on **Windows**, while macOS/Linux are covered by unit tests only (see [Platform support](#platform-support)).
 
@@ -35,6 +37,8 @@ The project has three parts:
 - [Recommended settings per language](#recommended-settings-per-language)
 - [Day-to-day use](#day-to-day-use)
 - [Tool reference](#tool-reference)
+- [Approvals and the activity panel](#approvals-and-the-activity-panel)
+- [Prompts and resources](#prompts-and-resources)
 - [Hooks](#hooks)
 - [Configuration](#configuration)
 - [Updating and uninstalling](#updating-and-uninstalling)
@@ -267,6 +271,85 @@ Common conventions:
 
 There is one limitation in **Node** itself. An exception thrown while an **ES module** first runs (top-level code, and anything it calls directly) counts as *caught*, because Node's loader is waiting on that code. So it can't pause in `uncaught` mode. The bridge then says so and reports where the exception was thrown; rerun with `"all"` to stop at the throw. CommonJS code, and code that runs later (event handlers, servers), pause normally.
 
+### Editor, workspace and git
+
+| Tool | What it does |
+|---|---|
+| `understand_current_context` | One call for "this": active file, cursor, selection, the enclosing symbol, its errors and the folder's git changes. |
+| `get_editor_context` | Active file, cursor, selection, visible range and open tabs (unsaved ones marked). |
+| `get_completions` / `get_signature_help` | What the language server offers at a position: completions, and the signature of the call being typed. |
+| `analyze_change_impact` | Before changing a symbol: definition, references grouped by file, callers, and the test files that import those files. |
+| `show_in_editor` / `show_diff` | Open a file at a line in your editor, or open VS Code's diff view against git HEAD or another file. |
+| `git_changes` | Branch and uncommitted changes from VS Code's Git extension (read-only). |
+| `get_recent_events` | What happened in the IDE since a sequence number: edits, saves, diagnostics changes, task and terminal ends, debug sessions. Names and paths only, never file contents. |
+
+### Tasks, terminal and VS Code
+
+| Tool | What it does |
+|---|---|
+| `list_tasks` / `run_task` / `terminate_task` | VS Code tasks (`tasks.json`, npm scripts, detected tasks). `run_task` returns the exit code and the problems the task added or resolved; background tasks return once they are watching. |
+| `run_in_terminal` | Run a command in a visible **Claude Bridge** terminal, with output and exit code captured through shell integration. |
+| `debug_status` | Debug sessions, where they are stopped, and all breakpoints. |
+| `list_extensions` / `list_commands` / `execute_command` | Installed extensions; commands matching a filter; run a VS Code command (some are always blocked, see [docs/security.md](docs/security.md)). |
+
+### Workflows
+
+| Tool | What it does |
+|---|---|
+| `validate_changes` | Compares errors now with the baseline VS Code captured before each file's first change (new, fixed and remaining problems), runs the tests that import the changed files, and optionally a task. Ends with a verdict. |
+| `session_report` | What Claude did through the bridge this session: calls, files changed, approvals, failures. |
+
+Tools that change something (edits, tasks, terminal, commands) may need your approval in VS Code first; see the next section.
+
+---
+
+## Approvals and the activity panel
+
+The extension checks every call against a per-category policy before running it. By default:
+
+| Category | Default | Tools |
+|---|---|---|
+| read | always allowed | navigation, diagnostics, editor context, git, events, reports, `dry_run` edits |
+| edit | **ask** | `rename_symbol`, `apply_code_action`, `organize_imports`, `format_document` |
+| test | allow | `list_tests`, `run_tests`, `validate_changes` |
+| debug | allow | `debug_*` |
+| run | **ask** | `run_task`, `terminate_task`, `run_in_terminal` |
+| command | **ask** | `execute_command` |
+| ui | allow | `show_in_editor`, `show_diff` |
+
+When a call needs approval, VS Code shows a notification with **Allow**, **Allow for this session** and **Deny**. The request also waits in the **Claude Bridge** panel (activity bar) until you answer or `claudeBridge.approvalTimeoutMs` passes; then Claude gets `APPROVAL_DENIED`. Change the defaults in your **user** settings (a workspace cannot change them):
+
+```json
+"claudeBridge.permissions": { "edit": "allow", "run": "ask", "command": "deny" }
+```
+
+The **Claude Bridge** panel shows:
+- **Connection**: each served folder, how many requests it handled and when.
+- **Pending approvals**: with Allow and Deny buttons (right-click for *Allow for This Session*).
+- **Recent activity**: the last 50 calls, with status, duration and time; click one to open its file.
+- **Files changed**, **Tests**, **Tasks & terminal** and **Debug**.
+
+Its title bar has *Refresh* and *Clear Activity History*; the `...` menu has *Show Status* and *Reset Session Approvals*.
+
+---
+
+## Prompts and resources
+
+The MCP server also offers six workflow prompts. In Claude Code they appear as slash commands:
+
+| Slash command | What it does |
+|---|---|
+| `/mcp__plugin_vscode-bridge_vscode__review-changes` | Review the uncommitted changes with diagnostics, diffs and validation. |
+| `/mcp__plugin_vscode-bridge_vscode__fix-diagnostics` | Fix the errors in a path (or the workspace), trying code actions first. |
+| `/mcp__plugin_vscode-bridge_vscode__debug-error` | Reproduce and explain an error under the debugger. |
+| `/mcp__plugin_vscode-bridge_vscode__validate-changes` | Validate the current changes and report a verdict. |
+| `/mcp__plugin_vscode-bridge_vscode__explain-selection` | Explain the code selected in VS Code. |
+| `/mcp__plugin_vscode-bridge_vscode__investigate-test-failures` | Run the failing tests and find the cause. |
+
+There are also five resources Claude can read (or you can attach with `@`): `vscode://editor/context`, `vscode://diagnostics/summary`, `vscode://git/changes`, `vscode://debug/state` and `vscode://events/recent`.
+
+[docs/capability-matrix.md](docs/capability-matrix.md) compares the bridge with the full "VS Code Intelligence Bridge" spec, and explains why some parts are left to Claude Code's own tools.
+
 ---
 
 ## Hooks
@@ -303,7 +386,7 @@ If the bridge isn't running, nothing is blocked. To force a blocked shell comman
 
 **After file edits** (`Edit`, `Write`, `MultiEdit`): the hook checks the edited file and, if there are errors, shows them to Claude straight away. It is silent when the file is clean.
 
-**In the MCP server itself**: the server sends Claude Code a short usage summary (MCP `instructions`, loaded at session start). It also marks the everyday tools and the whole debugger loop as always loaded (`_meta["anthropic/alwaysLoad"]`, Claude Code 2.1.285 or later), so their descriptions are in context without a tool search. These are `get_diagnostics`, `find_symbol`, `find_references`, `go_to_definition`, `get_outline`, `run_tests` and the `debug_*` tools except `debug_clear_breakpoints` and `debug_wait_for_stop`; together they take about 2.5k tokens. When `run_tests` reports failures, it also suggests the debugger.
+**In the MCP server itself**: the server sends Claude Code a short usage summary (MCP `instructions`, loaded at session start). It also marks the everyday tools and the whole debugger loop as always loaded (`_meta["anthropic/alwaysLoad"]`, Claude Code 2.1.285 or later), so their descriptions are in context without a tool search. These are `get_diagnostics`, `find_symbol`, `find_references`, `go_to_definition`, `get_outline`, `run_tests`, `understand_current_context`, `validate_changes` and the `debug_*` tools except `debug_clear_breakpoints` and `debug_wait_for_stop`. The other tools are found through tool search when needed. When `run_tests` reports failures, it also suggests the debugger.
 
 ---
 
@@ -315,8 +398,12 @@ If the bridge isn't running, nothing is blocked. To force a blocked shell comman
 |---|---|---|
 | `claudeBridge.requestTimeoutMs` | `15000` | Maximum time for one request. Test runs, waits and debug starts have their own, longer limits. |
 | `claudeBridge.maxResults` | `50` | Default cap on results per tool call. |
+| `claudeBridge.permissions` | edit/run/command `ask`, others `allow` | Per-category policy: `allow`, `ask` or `deny`. User settings only. See [Approvals](#approvals-and-the-activity-panel). |
+| `claudeBridge.approvalTimeoutMs` | `120000` | How long a call waits for your answer before it is denied. User settings only. |
+| `claudeBridge.events.enabled` | `true` | Record IDE events for `get_recent_events` (names and paths only). |
+| `claudeBridge.events.categories` | all | Which event categories to record: editor, document, diagnostics, task, terminal, debug, workspace. |
 
-**Commands** (Command Palette): *Claude Bridge: Show Status* and *Claude Bridge: Restart Server*.
+**Commands** (Command Palette): *Claude Bridge: Show Status*, *Claude Bridge: Restart Server*, *Claude Bridge: Reset Session Approvals*, *Claude Bridge: Clear Activity History*.
 
 **Environment variable for the MCP server:** `CLAUDE_VSCODE_BRIDGE_TIMEOUT_MS` changes the client-side request timeout (default 15000 ms).
 
@@ -372,6 +459,10 @@ The folder `~/.claude-vscode-bridge/` holds only temporary discovery files and c
 - **Trusted folders only.** The extension is disabled in VS Code's Restricted Mode.
 - **No secrets in logs.** The auth token and file contents are never written to the output channel.
 - **Your breakpoints are yours.** The debugger tools only ever add or remove breakpoints they created.
+- **You approve changes.** Edits, tasks, terminal commands and VS Code commands ask first by default, and the policy can only be set in your user settings. Some commands (git writes, settings, trust, extension installs, the bridge's own commands) are always blocked.
+- **Audited.** Every call is logged to the output channel and the activity panel with its paths and outcome, never file contents.
+
+The full model, including known limitations, is in [docs/security.md](docs/security.md).
 
 ---
 
