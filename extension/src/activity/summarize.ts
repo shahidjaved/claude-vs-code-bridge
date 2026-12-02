@@ -27,6 +27,21 @@ export function summarizeParams(method: Method, params: unknown): string {
   return parts.join(' ');
 }
 
+/**
+ * What the approval prompt shows: unlike the audit summary, the whole command line (nothing hidden
+ * past a cut) and execute_command's args (shortened), so the user sees what they approve.
+ */
+export function approvalDetail(method: Method, params: unknown): string {
+  const p = (params && typeof params === 'object' ? params : {}) as Record<string, unknown>;
+  if (method === 'runInTerminal' && typeof p.command === 'string') {
+    return [p.command, typeof p.cwd === 'string' ? `(in ${p.cwd})` : ''].filter(Boolean).join(' ');
+  }
+  if (method === 'executeCommand' && typeof p.command === 'string') {
+    return p.args === undefined ? p.command : `${p.command} args: ${cut(JSON.stringify(p.args), 80)}`;
+  }
+  return summarizeParams(method, params);
+}
+
 /** Files listed by an edit tool's "Changed N files (saved):" block (see formatChangedFiles). */
 export function filesFromEditText(text: string): string[] {
   const at = text.search(/Changed \d+ files? \(saved\):\n/);

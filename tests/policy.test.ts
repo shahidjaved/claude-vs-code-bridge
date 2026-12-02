@@ -65,3 +65,9 @@ test('describePolicy: one line per status, session approvals marked', async () =
     'Permissions: read allow, edit ask, test allow, debug allow, run ask (allowed this session), command ask, ui allow',
   );
 });
+
+test('the denylist blocks commands that run other commands, and VSIX installs', () => {
+  for (const id of ['runCommands', 'workbench.extensions.command.installFromVSIX', 'workbench.extensions.installExtension', 'RunCommands', 'workbench.action.tasks.runTask', 'vscode.openFolder']) {
+    assert.ok(isDeniedCommand(id), id);
+  }
+});

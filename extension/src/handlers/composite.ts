@@ -122,9 +122,11 @@ export function validateTimeoutMs(p: ValidateChangesParams, testMs: number, task
 
 export async function validateChanges(ctx: HandlerContext, tracker: DiagnosticsTracker, baselines: DiagnosticBaselines, p: ValidateChangesParams): Promise<ToolResult> {
   let uris: vscode.Uri[];
+  const c = await changedFiles(ctx);
+  // Files git sees as new had no problems before they existed: their baseline is empty.
+  const created = new Set(c.available ? c.files.filter((f) => f.status === 'untracked' || f.status === 'added').map((f) => f.uri.toString()) : []);
   if (p.paths?.length) uris = p.paths.map((x) => workspaceUri(ctx, x));
   else {
-    const c = await changedFiles(ctx);
     if (!c.available) throw new UserError(`No changed files known: git is unavailable (${c.reason}). Pass paths.`);
     uris = c.files.filter((f) => f.status !== 'deleted' && SOURCE_FILE.test(f.path)).map((f) => f.uri);
     uris = [...new Map(uris.map((u) => [u.toString(), u])).values()];
@@ -141,10 +143,12 @@ export async function validateChanges(ctx: HandlerContext, tracker: DiagnosticsT
   const noBaseline: string[] = [];
   let still = 0;
   let newErrors = 0;
+  let unbaselinedErrors = 0;
   for (const u of uris) {
     const file = rel(ctx, u);
-    const cmp = compareDiagnostics(current.get(u.toString()) ?? [], baselines.get(u.fsPath));
+    const cmp = compareDiagnostics(current.get(u.toString()) ?? [], baselines.get(u.fsPath) ?? (created.has(u.toString()) ? [] : undefined));
     if (cmp.kind === 'no-baseline') {
+      unbaselinedErrors += cmp.present.filter((i) => i.severity === 'error').length;
       noBaseline.push(...cmp.present.filter((i) => i.severity === 'error' || i.severity === 'warning').map((i) => itemLine(file, i)));
       continue;
     }
@@ -177,7 +181,7 @@ export async function validateChanges(ctx: HandlerContext, tracker: DiagnosticsT
     taskExit = m ? Number(m[1]) : null;
     out.push(r.text);
   }
-  out.push(validationVerdict({ newErrors, ...(testFailures !== undefined ? { testFailures } : {}), ...(taskExit !== undefined ? { taskExit } : {}) }));
+  out.push(validationVerdict({ newErrors, unbaselinedErrors, ...(testFailures !== undefined ? { testFailures } : {}), ...(taskExit !== undefined ? { taskExit } : {}) }));
   out.push('(Absence of problems does not prove the change is correct.)');
   return { text: out.join('\n') };
 }

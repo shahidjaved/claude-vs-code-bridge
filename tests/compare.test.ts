@@ -32,3 +32,8 @@ test('validate_changes with a task needs run approval', () => {
   assert.equal(categoryFor('validateChanges', { task: '' }), 'test');
   assert.equal(categoryFor('validateChanges', {}), 'test');
 });
+
+test('verdict mentions errors in files that had no baseline', () => {
+  assert.equal(validationVerdict({ newErrors: 0, unbaselinedErrors: 3 }), 'Validation: PASS (no new errors; 3 errors in files without a baseline, check them)');
+  assert.equal(validationVerdict({ newErrors: 0, unbaselinedErrors: 0 }), 'Validation: PASS (no new errors)');
+});

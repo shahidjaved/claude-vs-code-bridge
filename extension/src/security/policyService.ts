@@ -44,7 +44,8 @@ export class PolicyService implements vscode.Disposable {
     });
   }
 
-  async check(folder: string, method: Method, category: Category, summary: string): Promise<GateResult> {
+  /** `detail` is what the prompt shows; `signal` withdraws the request when the caller disconnects. */
+  async check(folder: string, method: Method, category: Category, detail: string, signal?: AbortSignal): Promise<GateResult> {
     const policy = currentPolicy();
     const decision = decide(category, policy, this.sessionAllowed);
     const tool = TOOL_NAME[method];
@@ -52,7 +53,7 @@ export class PolicyService implements vscode.Disposable {
     if (decision === 'deny') {
       return { allowed: false, approval: 'denied', message: `APPROVAL_DENIED: ${tool} is blocked by policy (claudeBridge.permissions.${category} = "deny" in VS Code user settings).` };
     }
-    const answer = await this.queue.request({ folder, method, category, summary });
+    const answer = await this.queue.request({ folder, method, category, summary: detail }, signal);
     switch (answer) {
       case 'allow':
         return { allowed: true, approval: 'approved' };
@@ -61,6 +62,8 @@ export class PolicyService implements vscode.Disposable {
         return { allowed: true, approval: 'session' };
       case 'deny':
         return { allowed: false, approval: 'denied', message: `APPROVAL_DENIED: the user denied ${tool} in VS Code. Do not retry it unless they ask; say what you wanted to do instead.` };
+      case 'cancelled':
+        return { allowed: false, approval: 'denied', message: `APPROVAL_DENIED: the request for ${tool} was withdrawn because the caller disconnected.` };
       case 'timeout':
         return { allowed: false, approval: 'timeout', message: `APPROVAL_DENIED: nobody approved ${tool} in VS Code within ${Math.round(approvalTimeoutMs() / 1000)} s. Ask the user to approve it in VS Code (notification or Claude Bridge panel), then retry.` };
     }

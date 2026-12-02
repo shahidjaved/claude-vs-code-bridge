@@ -37,7 +37,8 @@ export function workspaceUri(ctx: HandlerContext, p: string): vscode.Uri {
 }
 
 export async function openDoc(ctx: HandlerContext, p: string): Promise<vscode.TextDocument> {
-  const uri = uriFor(ctx, p);
+  // Every position-based tool opens its file here, so this is where the workspace boundary holds.
+  const uri = workspaceUri(ctx, p);
   try {
     return await vscode.workspace.openTextDocument(uri);
   } catch {

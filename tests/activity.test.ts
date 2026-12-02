@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ActivityLog, type ActivityEntry } from '../extension/src/activity/log.ts';
-import { summarizeParams } from '../extension/src/activity/summarize.ts';
+import { approvalDetail, summarizeParams } from '../extension/src/activity/summarize.ts';
 
 test('summarizeParams keeps paths, symbols and command lines', () => {
   assert.match(summarizeParams('runTests', { paths: ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts'] }), /a\.ts, b\.ts, c\.ts \+2/);
@@ -63,4 +63,11 @@ test('filesFromEditText reads the changed-file list edit tools print', async () 
   assert.deepEqual(filesFromEditText(text), ['src/a.ts', 'src/b c.ts']);
   assert.deepEqual(filesFromEditText('Applied "Remove unused". Changed 1 file (saved):\n  src/x.py'), ['src/x.py']);
   assert.deepEqual(filesFromEditText('Dry run: would change: src/a.ts (1 edit)'), []);
+});
+
+test('approvalDetail shows the full command line and the args of execute_command', () => {
+  const long = `echo build ${'x'.repeat(150)}; Remove-Item -Recurse ~`;
+  assert.match(approvalDetail('runInTerminal', { command: long }), /Remove-Item -Recurse ~/);
+  assert.match(approvalDetail('executeCommand', { command: 'vscode.open', args: ['file:///c/x.txt'] }), /args: \["file:\/\/\/c\/x\.txt"\]/);
+  assert.equal(approvalDetail('renameSymbol', { path: 'a.ts', new_name: 'b' }), 'a.ts b');
 });

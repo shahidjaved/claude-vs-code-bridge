@@ -67,7 +67,7 @@ test('dismissing the notification without a choice leaves the request pending fo
   h.shown[0].resolve(undefined);
   await flush();
   assert.equal(h.queue.pending().length, 1);
-  assert.ok(h.queue.answer(h.queue.pending()[0].id, 'deny'));
+  assert.ok(h.queue.answer(h.queue.pending()[0].id, 'deny', h.queue.pending()[0].token));
   assert.equal(await a, 'deny');
 });
 
@@ -75,10 +75,10 @@ test('the panel can answer while the notification is open; second answers are re
   const h = harness();
   const a = h.queue.request(req());
   await flush();
-  const id = h.queue.pending()[0].id;
-  assert.equal(h.queue.answer(id, 'deny'), true);
+  const { id, token } = h.queue.pending()[0];
+  assert.equal(h.queue.answer(id, 'deny', token), true);
   assert.equal(await a, 'deny');
-  assert.equal(h.queue.answer(id, 'allow'), false);
+  assert.equal(h.queue.answer(id, 'allow', token), false);
   h.shown[0].resolve('allow');
   await flush();
   assert.equal(h.expired(), 1);
@@ -89,11 +89,46 @@ test('the panel can answer a request that is still waiting behind another', asyn
   const a = h.queue.request(req());
   const b = h.queue.request(req('renameSymbol'));
   await flush();
-  const second = h.queue.pending()[1].id;
-  assert.ok(h.queue.answer(second, 'allow'));
+  const second = h.queue.pending()[1];
+  assert.ok(h.queue.answer(second.id, 'allow', second.token));
   assert.equal(await b, 'allow');
   h.shown[0].resolve('deny');
   assert.equal(await a, 'deny');
   await flush();
   assert.equal(h.shown.length, 1, 'answered request is never shown');
+});
+
+test("an answer without the request's own token is refused (only the panel knows it)", async () => {
+  const h = harness();
+  const a = h.queue.request(req());
+  await flush();
+  const { id, token } = h.queue.pending()[0];
+  assert.ok(token.length >= 16);
+  assert.equal(h.queue.answer(id, 'allow', ''), false);
+  assert.equal(h.queue.answer(id, 'allow', 'guess'), false);
+  assert.equal(h.queue.pending().length, 1);
+  assert.equal(h.queue.answer(id, 'deny', token), true);
+  assert.equal(await a, 'deny');
+});
+
+test('a request whose caller went away is cancelled and leaves the queue', async () => {
+  const h = harness();
+  const ac = new AbortController();
+  const a = h.queue.request(req(), ac.signal);
+  await flush();
+  ac.abort();
+  assert.equal(await a, 'cancelled');
+  assert.equal(h.queue.pending().length, 0);
+  h.shown[0].resolve('allow');
+  await flush();
+  assert.equal(h.expired(), 1);
+});
+
+test('an already-aborted signal never queues the request', async () => {
+  const h = harness();
+  const ac = new AbortController();
+  ac.abort();
+  assert.equal(await h.queue.request(req(), ac.signal), 'cancelled');
+  assert.equal(h.queue.pending().length, 0);
+  assert.equal(h.shown.length, 0);
 });

@@ -31,6 +31,7 @@ export interface PanelNode {
   path?: string;
   folder?: string;
   approvalId?: number;
+  approvalToken?: string;
   children?: PanelNode[];
 }
 
@@ -85,6 +86,7 @@ export function buildTree(s: PanelSnapshot): PanelNode[] {
     icon: 'question',
     contextValue: 'approval',
     approvalId: r.id,
+    approvalToken: r.token,
   }));
 
   const files: PanelNode[] = [];

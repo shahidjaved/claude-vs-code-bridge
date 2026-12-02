@@ -2,7 +2,7 @@
 import * as vscode from 'vscode';
 import { isDeniedCommand } from '../../../shared/policy.ts';
 import type { ExecuteCommandParams, ListCommandsParams, ListExtensionsParams, ToolResult } from '../../../shared/protocol.ts';
-import { UserError, rel, type HandlerContext } from '../util/vsc.ts';
+import { UserError, inWorkspace, rel, workspaceUri, type HandlerContext } from '../util/vsc.ts';
 import type { DebugManager } from './debug.ts';
 
 const MAX_RESULT_CHARS = 2000;
@@ -65,7 +65,17 @@ export async function executeCommand(ctx: HandlerContext, p: ExecuteCommandParam
   if (isDeniedCommand(id)) throw new UserError(`INVALID_INPUT: command "${id}" is blocked by the bridge (it could commit, push, change trust or settings, install extensions, or type into a terminal). See docs/security.md.`);
   const all = await vscode.commands.getCommands(false);
   if (!all.includes(id)) throw new UserError(`NOT_FOUND: no command "${id}". Use list_commands with part of the name.`);
-  const result = await vscode.commands.executeCommand<unknown>(id, ...(p.args ?? []));
+  let args: unknown[] = p.args ?? [];
+  if (id === 'vscode.open' || id === 'vscode.openWith') {
+    // Opening a file is how the user's settings.json could be reached and edited: workspace files only.
+    const target = args[0];
+    const raw = typeof target === 'string' ? target : target && typeof target === 'object' && typeof (target as { path?: unknown }).path === 'string' ? `file://${(target as { path: string }).path}` : undefined;
+    if (!raw) throw new UserError(`INVALID_INPUT: ${id} needs a workspace file path or file URI as its first argument.`);
+    const uri = /^[a-z][\w+.-]+:/i.test(raw) && !/^[a-z]:[\\/]/i.test(raw) ? vscode.Uri.parse(raw) : workspaceUri(ctx, raw);
+    if (uri.scheme !== 'file' || !inWorkspace(ctx, uri)) throw new UserError(`INVALID_INPUT: ${id} may only open files inside the workspace.`);
+    args = [uri, ...args.slice(1)];
+  }
+  const result = await vscode.commands.executeCommand<unknown>(id, ...args);
   if (result === undefined) return { text: 'Command ran (no result).' };
   const text = render(ctx, result);
   return { text: `Command ran. Result:\n${text.length > MAX_RESULT_CHARS ? `${text.slice(0, MAX_RESULT_CHARS)}… (${text.length} chars)` : text}` };

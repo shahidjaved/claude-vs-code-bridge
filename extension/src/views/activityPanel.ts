@@ -2,6 +2,7 @@
 // changed, tests, tasks and debug state. Native TreeView, refreshed on events (throttled).
 import * as vscode from 'vscode';
 import type { ActivityLog } from '../activity/log.ts';
+import type { ApprovalChoice } from '../security/approvalQueue.ts';
 import type { PolicyService } from '../security/policyService.ts';
 import { buildTree, type PanelNode, type ServerInfo } from './model.ts';
 
@@ -30,6 +31,8 @@ export class ActivityPanel implements vscode.TreeDataProvider<PanelNode>, vscode
     this.servers = servers;
     this.view = vscode.window.createTreeView('claudeBridge.activity', { treeDataProvider: this, showCollapseAll: true });
     const refresh = (): void => this.refresh();
+    const answer = (n: PanelNode | undefined, c: ApprovalChoice): boolean =>
+      n?.approvalId !== undefined && typeof n.approvalToken === 'string' && policy.queue.answer(n.approvalId, c, n.approvalToken);
     this.disposables.push(
       this.view,
       this.changed,
@@ -44,9 +47,10 @@ export class ActivityPanel implements vscode.TreeDataProvider<PanelNode>, vscode
         policy.resetSession();
         void vscode.window.showInformationMessage('Claude Bridge: "Allow for this session" approvals were reset.');
       }),
-      vscode.commands.registerCommand('claudeBridge.approve', (n?: PanelNode) => n?.approvalId !== undefined && policy.queue.answer(n.approvalId, 'allow')),
-      vscode.commands.registerCommand('claudeBridge.approveSession', (n?: PanelNode) => n?.approvalId !== undefined && policy.queue.answer(n.approvalId, 'session')),
-      vscode.commands.registerCommand('claudeBridge.deny', (n?: PanelNode) => n?.approvalId !== undefined && policy.queue.answer(n.approvalId, 'deny')),
+      // The tree node carries the request's token; a hand-made argument (e.g. from execute_command) has none.
+      vscode.commands.registerCommand('claudeBridge.approve', (n?: PanelNode) => answer(n, 'allow')),
+      vscode.commands.registerCommand('claudeBridge.approveSession', (n?: PanelNode) => answer(n, 'session')),
+      vscode.commands.registerCommand('claudeBridge.deny', (n?: PanelNode) => answer(n, 'deny')),
       vscode.commands.registerCommand('claudeBridge.openActivityFile', async (folder: string, path: string) => {
         const f = vscode.workspace.workspaceFolders?.find((w) => w.name === folder);
         if (f) await vscode.commands.executeCommand('vscode.open', vscode.Uri.joinPath(f.uri, path));

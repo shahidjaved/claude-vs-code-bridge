@@ -113,7 +113,12 @@ export class EventSources implements vscode.Disposable {
   private captureBaseline(uri: vscode.Uri): void {
     if (uri.scheme !== 'file' || this.baselines.has(uri.fsPath)) return;
     if (!vscode.workspace.getWorkspaceFolder(uri)) return;
-    this.baselines.captureIfAbsent(uri.fsPath, baselineItemsOf(uri));
+    const items = baselineItemsOf(uri);
+    // Language servers that only check open files (TypeScript, Pylance by default) report nothing
+    // for an unopened file, so "no problems" there is unknown, not clean: leave it without a baseline.
+    const open = vscode.workspace.textDocuments.some((d) => d.uri.toString() === uri.toString());
+    if (!open && !items.length) return;
+    this.baselines.captureIfAbsent(uri.fsPath, items);
   }
 
   private push(category: EventCategory, text: string, folder?: string): void {

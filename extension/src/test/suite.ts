@@ -1,7 +1,7 @@
 // Integration tests that run inside VS Code. They talk to the bridge exactly like the MCP server
 // does (discovery file + socket + token), against fixtures/typescript.
 import * as assert from 'node:assert/strict';
-import { readFileSync as fsReadFileSync, writeFileSync as fsWriteFileSync } from 'node:fs';
+import { readFileSync as fsReadFileSync, rmSync, writeFileSync as fsWriteFileSync } from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { callBridge } from '../../../shared/client.ts';
@@ -118,9 +118,14 @@ test('policy ask: the panel Deny command answers a pending approval', async () =
   await setPolicy({ ...ALLOW_ALL, run: 'ask' });
   try {
     const pending = call('runTask', { name: 'fail' });
-    // Approval ids are per window and start at 1; nothing has asked before this test.
     await new Promise((r) => setTimeout(r, 500));
-    for (let id = 1; id <= 5; id++) await vscode.commands.executeCommand('claudeBridge.deny', { id: `approval-${id}`, label: '', approvalId: id });
+    const api = vscode.extensions.getExtension<{ pendingApprovals(): { id: number; token: string }[] }>('local.claude-vscode-bridge')!.exports;
+    const [req] = api.pendingApprovals();
+    assert.ok(req, 'the call is waiting for approval');
+    // A hand-made node (what execute_command could pass) has no token and is ignored.
+    assert.equal(await vscode.commands.executeCommand('claudeBridge.approve', { id: `approval-${req.id}`, label: '', approvalId: req.id }), false);
+    assert.equal(api.pendingApprovals().length, 1);
+    assert.equal(await vscode.commands.executeCommand('claudeBridge.deny', { id: `approval-${req.id}`, label: '', approvalId: req.id, approvalToken: req.token }), true);
     const r = await pending;
     assert.equal(r.isError, true);
     assert.match(r.text, /^APPROVAL_DENIED/);
@@ -294,6 +299,42 @@ test('validate_changes reports an introduced error as new; session_report lists 
   } finally {
     writeFileSync(file, before);
     await new Promise((r) => setTimeout(r, 1500));
+  }
+});
+
+test('review fixes: workspace boundary on position tools, blocked command dispatchers and vscode.open', async () => {
+  for (const m of ['analyzeImpact', 'getCompletions', 'getSignatureHelp'] as const) {
+    const r = await call(m, { path: '../../package.json', line: 1, column: 1 } as never);
+    assert.match(r.text, /^INVALID_INPUT: path is outside the workspace/, m);
+  }
+  const dispatch = await call('executeCommand', { command: 'runCommands', args: [{ commands: ['workbench.action.files.saveAll'] }] });
+  assert.match(dispatch.text, /^INVALID_INPUT: command "runCommands" is blocked/);
+  const open = await call('executeCommand', { command: 'vscode.open', args: ['../../package.json'] });
+  assert.match(open.text, /^INVALID_INPUT/);
+});
+
+test('review fixes: a terminal whose command is still running is not reused', async () => {
+  const first = await call('runInTerminal', { command: 'node -e "setTimeout(() => {}, 6000)"', timeout_ms: 1500 });
+  if (/^CAPABILITY_UNAVAILABLE/.test(first.text)) return; // no shell integration in this environment
+  assert.match(first.text, /left running/);
+  const before = vscode.window.terminals.filter((t) => t.name === 'Claude Bridge').length;
+  const second = await call('runInTerminal', { command: 'node -e "console.log(7)"', timeout_ms: 20000 });
+  assert.match(second.text, /\b7\b/);
+  const after = vscode.window.terminals.filter((t) => t.name === 'Claude Bridge').length;
+  assert.equal(after, before + 1, 'a new terminal was created instead of interrupting the running one');
+});
+
+test('review fixes: errors in a new (untracked) file count as new', async () => {
+  const root = vscode.workspace.workspaceFolders![0].uri.fsPath;
+  const file = path.join(root, 'src/brand_new.ts');
+  writeFileSync(file, "export const z: number = 'not a number';\n");
+  try {
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file), { preview: false });
+    const r = await call('validateChanges', { paths: ['src/brand_new.ts'], run_tests: false });
+    assert.match(r.text, /Validation: FAIL \(1 new error\)/);
+  } finally {
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    retryFs(() => rmSync(file, { force: true }));
   }
 });
 

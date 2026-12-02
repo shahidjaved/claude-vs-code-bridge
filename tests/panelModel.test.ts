@@ -31,8 +31,8 @@ test('root order and pending approvals with approve/deny context', () => {
   const nodes = buildTree(
     base({
       pending: [
-        { id: 7, folder: 'app', method: 'runTask', category: 'run', summary: 'build', createdAt: 0 },
-        { id: 8, folder: 'app', method: 'renameSymbol', category: 'edit', summary: 'src/a.ts add', createdAt: 0 },
+        { id: 7, folder: 'app', method: 'runTask', category: 'run', summary: 'build', createdAt: 0, token: 't7' },
+        { id: 8, folder: 'app', method: 'renameSymbol', category: 'edit', summary: 'src/a.ts add', createdAt: 0, token: 't8' },
       ],
     }),
   );
@@ -43,6 +43,7 @@ test('root order and pending approvals with approve/deny context', () => {
   const pend = root(nodes, 'Pending');
   assert.equal(pend.children?.[0].contextValue, 'approval');
   assert.equal(pend.children?.[0].approvalId, 7);
+  assert.equal(pend.children?.[0].approvalToken, 't7');
   assert.match(pend.children?.[0].label ?? '', /run_task/);
 });
 

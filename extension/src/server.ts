@@ -17,7 +17,7 @@ import { gitChanges } from './util/git.ts';
 import { listTests, runTests, testTimeoutMs } from './handlers/tests.ts';
 import { UserError, type HandlerContext } from './util/vsc.ts';
 import { categoryFor, describePolicy } from '../../shared/policy.ts';
-import { filesFromEditText, summarizeParams } from './activity/summarize.ts';
+import { approvalDetail, filesFromEditText, summarizeParams } from './activity/summarize.ts';
 import type { ApprovalOutcome } from './activity/log.ts';
 import { approvalTimeoutMs, currentPolicy } from './security/policyService.ts';
 import type { WindowServices } from './services.ts';
@@ -42,6 +42,8 @@ export class BridgeServer implements vscode.Disposable {
   private readonly services: WindowServices;
   /** Requests answered since start, and when the last one arrived (for the panel). */
   requestsServed = 0;
+  private readonly closed = new WeakMap<net.Socket, AbortSignal>();
+  private configWatch: vscode.Disposable | undefined;
   lastRequestAt = 0;
 
   constructor(folder: vscode.WorkspaceFolder, version: string, log: vscode.LogOutputChannel, services: WindowServices) {
@@ -133,6 +135,10 @@ export class BridgeServer implements vscode.Disposable {
     if (!server.listening) return;
     this.server = server;
     this.writeDiscovery();
+    // The MCP server reads the approval timeout from the discovery file; keep it current.
+    this.configWatch = vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('claudeBridge.approvalTimeoutMs') && this.server) this.writeDiscovery();
+    });
     this.log.info(`Bridge listening for ${this.folder.uri.fsPath} on ${this.pipe}`);
   }
 
@@ -183,7 +189,14 @@ export class BridgeServer implements vscode.Disposable {
       }
     });
     socket.on('error', () => socket.destroy());
-    socket.on('close', () => this.sockets.delete(socket));
+    // A closed connection means the caller gave up (cancel or its own timeout): withdraw its
+    // pending approvals so a later click can't run something Claude was told had failed.
+    const gone = new AbortController();
+    this.closed.set(socket, gone.signal);
+    socket.on('close', () => {
+      this.sockets.delete(socket);
+      gone.abort();
+    });
   }
 
   private send(socket: net.Socket, msg: RpcResponse): void {
@@ -230,7 +243,12 @@ export class BridgeServer implements vscode.Disposable {
       this.services.activity.add({ time: Date.now(), folder: this.folder.name, method, category, summary, approval, durationMs, ok, ...(error ? { error } : {}), ...(files?.length ? { files } : {}) });
     };
     // Approval comes first; the request timeout starts only once the call may run.
-    const gate = await this.services.policy.check(this.folder.name, method, category, summary);
+    const gate = await this.services.policy.check(this.folder.name, method, category, approvalDetail(method, params), this.closed.get(socket));
+    if (gate.allowed && socket.destroyed) {
+      // Approved after the caller disconnected: Claude already saw a failure, so don't run it.
+      record(gate.approval, 0, false, 'caller disconnected before the call could run');
+      return;
+    }
     if (!gate.allowed) {
       const text = gate.message ?? 'APPROVAL_DENIED.';
       this.send(socket, { jsonrpc: '2.0', id, result: { text, isError: true } });
@@ -278,6 +296,7 @@ export class BridgeServer implements vscode.Disposable {
   }
 
   dispose(): void {
+    this.configWatch?.dispose();
     this.removeDiscovery();
     for (const s of this.sockets) s.destroy();
     this.sockets.clear();

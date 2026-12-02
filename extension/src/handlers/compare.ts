@@ -31,7 +31,7 @@ function plural(n: number, word: string): string {
  * `testFailures` undefined = tests were not run; `taskExit` undefined = no task, null = still
  * running or unknown. Passing never claims more than these checks showed.
  */
-export function validationVerdict(o: { newErrors: number; testFailures?: number; taskExit?: number | null }): string {
+export function validationVerdict(o: { newErrors: number; testFailures?: number; taskExit?: number | null; unbaselinedErrors?: number }): string {
   const reasons: string[] = [];
   if (o.newErrors > 0) reasons.push(plural(o.newErrors, 'new error'));
   if (o.testFailures !== undefined && o.testFailures > 0) reasons.push(plural(o.testFailures, 'failing test'));
@@ -39,5 +39,6 @@ export function validationVerdict(o: { newErrors: number; testFailures?: number;
   else if (o.taskExit !== undefined && o.taskExit !== 0) reasons.push(`task exited with ${o.taskExit}`);
   if (reasons.length) return `Validation: FAIL (${reasons.join(', ')})`;
   const ran = [o.testFailures !== undefined ? 'tests' : undefined, o.taskExit !== undefined ? 'task' : undefined].filter(Boolean);
-  return `Validation: PASS (no new errors${ran.length ? `; ${ran.join(' and ')} passed` : ''})`;
+  const unknown = o.unbaselinedErrors ? `; ${plural(o.unbaselinedErrors, 'error')} in files without a baseline, check them` : '';
+  return `Validation: PASS (no new errors${ran.length ? `; ${ran.join(' and ')} passed` : ''}${unknown})`;
 }

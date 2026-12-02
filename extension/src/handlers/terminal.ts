@@ -65,8 +65,13 @@ export async function runInTerminal(ctx: HandlerContext, p: RunInTerminalParams)
   let ended: (code: number | undefined) => void = () => undefined;
   const endPromise = new Promise<number | undefined>((resolve) => (ended = resolve));
   let execution: vscode.TerminalShellExecution | undefined;
+  // The terminal stays busy until its command really ends, even after this call returns "left
+  // running": a later call must not type into (or interrupt) a command that is still going.
   const sub = vscode.window.onDidEndTerminalShellExecution((e) => {
-    if (execution && e.execution === execution) ended(e.exitCode);
+    if (!execution || e.execution !== execution) return;
+    if (info) info.busy = false;
+    sub.dispose();
+    ended(e.exitCode);
   });
   try {
     execution = si.executeCommand(p.command);
@@ -87,7 +92,10 @@ export async function runInTerminal(ctx: HandlerContext, p: RunInTerminalParams)
     const lines = [head, ...(where !== '.' ? [`cwd: ${where}`] : []), ...(omitted ? [`(${omitted} earlier lines omitted)`] : []), text || '(no output)'];
     return { text: lines.join('\n'), ...(finished && finished.code !== 0 ? { isError: true } : {}) };
   } finally {
-    sub.dispose();
-    if (info) info.busy = false;
+    if (!execution) {
+      // executeCommand threw: nothing is running.
+      sub.dispose();
+      if (info) info.busy = false;
+    }
   }
 }

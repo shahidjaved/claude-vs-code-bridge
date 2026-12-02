@@ -1,6 +1,7 @@
 // Queue of calls waiting for the user's approval. One notification is shown at a time; the panel
 // can answer any pending request; an unanswered request is denied after the timeout.
 // vscode-free: the prompt and timers are injected, so it is unit-tested directly.
+import { randomBytes } from 'node:crypto';
 import type { Category } from '../../../shared/policy.ts';
 import type { Method } from '../../../shared/protocol.ts';
 
@@ -11,10 +12,12 @@ export interface ApprovalRequest {
   category: Category;
   summary: string;
   createdAt: number;
+  /** Unguessable; only the panel's tree nodes carry it, so a command call from Claude can't answer. */
+  token: string;
 }
 
 export type ApprovalChoice = 'allow' | 'session' | 'deny';
-export type ApprovalAnswer = ApprovalChoice | 'timeout';
+export type ApprovalAnswer = ApprovalChoice | 'timeout' | 'cancelled';
 
 interface Entry {
   req: ApprovalRequest;
@@ -45,9 +48,13 @@ export class ApprovalQueue {
     this.opts = opts;
   }
 
-  request(r: Omit<ApprovalRequest, 'id' | 'createdAt'>): Promise<ApprovalAnswer> {
+  /** `signal` aborts when the caller is gone (its connection closed): the request is withdrawn. */
+  request(r: Omit<ApprovalRequest, 'id' | 'createdAt' | 'token'>, signal?: AbortSignal): Promise<ApprovalAnswer> {
+    if (signal?.aborted) return Promise.resolve('cancelled');
     return new Promise<ApprovalAnswer>((resolve) => {
-      const entry: Entry = { req: { ...r, id: this.nextId++, createdAt: Date.now() }, resolve, settled: false, shown: false, timer: undefined };
+      const req: ApprovalRequest = { ...r, id: this.nextId++, createdAt: Date.now(), token: randomBytes(16).toString('hex') };
+      const entry: Entry = { req, resolve, settled: false, shown: false, timer: undefined };
+      signal?.addEventListener('abort', () => this.settle(entry, 'cancelled'), { once: true });
       const setTimer = this.opts.setTimer ?? setTimeout;
       entry.timer = setTimer(() => this.settle(entry, 'timeout'), this.opts.timeoutMs());
       this.entries.push(entry);
@@ -56,10 +63,10 @@ export class ApprovalQueue {
     });
   }
 
-  /** Answers a pending request (from the panel). Returns false if it already settled. */
-  answer(id: number, a: ApprovalChoice): boolean {
+  /** Answers a pending request (from the panel). Returns false if it already settled or the token is wrong. */
+  answer(id: number, a: ApprovalChoice, token: string): boolean {
     const entry = this.entries.find((e) => e.req.id === id);
-    if (!entry || entry.settled) return false;
+    if (!entry || entry.settled || !token || entry.req.token !== token) return false;
     this.settle(entry, a);
     return true;
   }

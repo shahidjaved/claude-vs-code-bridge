@@ -15,7 +15,7 @@ The extension declares no Restricted Mode support, so VS Code does not start it 
 
 ## Workspace boundary
 
-Paths from Claude are resolved against the workspace folder. A path that resolves outside it is refused with `INVALID_INPUT: path is outside the workspace`. Broad operations such as `get_diagnostics` without paths only report files inside the folder. With several folders open in one window, each folder has its own server and only sees its own files.
+Paths from Claude are resolved against the workspace folder. A path that resolves outside it is refused with `INVALID_INPUT: path is outside the workspace`; this holds for every tool that takes a path or a position. `execute_command` may run `vscode.open` / `vscode.openWith` only on files inside the workspace. Symlinks inside the workspace are not resolved. Broad operations such as `get_diagnostics` without paths only report files inside the folder. With several folders open in one window, each folder has its own server and only sees its own files.
 
 ## Permission policy
 
@@ -57,21 +57,23 @@ Example (in your user `settings.json`):
 
 When a call needs approval:
 
-1. VS Code shows a non-modal notification naming the tool and its target (paths, task name or command line; never expressions or file contents), with **Allow**, **Allow for this session** and **Deny**.
+1. VS Code shows a non-modal notification naming the tool and its target, with **Allow**, **Allow for this session** and **Deny**. Terminal commands are shown in full, and `execute_command` shows its arguments (shortened to 80 characters). Expressions and file contents are never shown.
 2. The same request appears under **Pending approvals** in the Claude Bridge panel, with Allow and Deny buttons. The panel's badge shows how many are waiting. Dismissing the notification leaves the request pending in the panel.
-3. If nobody answers within `claudeBridge.approvalTimeoutMs` (default 120 s), the call is refused. The MCP server waits that long for the answer before giving up.
+3. If nobody answers within `claudeBridge.approvalTimeoutMs` (default 120 s), the call is refused. The MCP server waits that long for the answer before giving up, and picks up a changed timeout straight away. The timer starts when the request arrives, so a request queued behind another has less time on screen.
+   If Claude stops waiting first (you cancel in Claude Code, or the connection drops), the request is withdrawn: a late click cannot run something Claude was already told had failed.
 4. A refused call returns `APPROVAL_DENIED: <tool> ...` to Claude and does nothing. One notification is shown at a time; further requests queue behind it.
 
 ## execute_command denylist
 
-`execute_command` never runs these, whatever the policy says. Every entry is a prefix, so `git.commit` also blocks `git.commitStaged`:
+`execute_command` never runs these, whatever the policy says. Every entry is a prefix (compared without case), so `git.commit` also blocks `git.commitStaged`. The list is best-effort: it covers the known dangerous commands, not every command an extension might add.
 
 - terminal input: `workbench.action.terminal.sendSequence`, `runSelectedText`, `runActiveFile`
-- extensions: `workbench.extensions.installExtension`, `uninstallExtension`
+- extensions: `workbench.extensions.installExtension`, `uninstallExtension`, `workbench.extensions.command.installFromVSIX`
+- commands that run other commands or tasks: `runCommands`, `workbench.action.tasks.*` (use `run_task`, which has its own approval), `vscode.openFolder`
 - settings editors: `workbench.action.openSettingsJson`, `openGlobalSettings`, `openWorkspaceSettingsFile`, `openApplicationSettingsJson`
 - trust: `workbench.trust.*`, `workbench.action.manageTrust`
 - the window: `workbench.action.reloadWindow`, `closeWindow`, `quit`
-- the bridge itself: `claudeBridge.*` (so Claude cannot approve its own requests)
+- the bridge itself: `claudeBridge.*`. In addition, the panel's Allow/Deny commands only accept the tree item VS Code passes them, which carries a random per-request token, so no command call can answer an approval.
 - Git writes: `git.commit`, `push`, `clean`, `checkout`, `branch`, `reset`, `stash`, `revertChange`, `revertSelectedRanges`, `deleteBranch`, `rebase`, `merge`
 - internal commands: anything starting with `_`
 

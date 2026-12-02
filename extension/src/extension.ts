@@ -7,6 +7,7 @@ import { EventRing } from './events/ring.ts';
 import { EventSources } from './events/sources.ts';
 import { PolicyService } from './security/policyService.ts';
 import { BridgeServer } from './server.ts';
+import type { ApprovalRequest } from './security/approvalQueue.ts';
 import type { WindowServices } from './services.ts';
 import { ActivityPanel } from './views/activityPanel.ts';
 
@@ -47,7 +48,12 @@ function stopAll(): void {
   servers.clear();
 }
 
-export function activate(context: vscode.ExtensionContext): void {
+/** Exported for the integration tests: what the panel shows as pending (tokens included). */
+export interface BridgeApi {
+  pendingApprovals(): ApprovalRequest[];
+}
+
+export function activate(context: vscode.ExtensionContext): BridgeApi {
   version = String((context.extension.packageJSON as { version?: unknown }).version ?? '0.0.0');
   log = vscode.window.createOutputChannel('Claude Bridge', { log: true });
   tracker = new DiagnosticsTracker();
@@ -88,6 +94,7 @@ export function activate(context: vscode.ExtensionContext): void {
   );
   // Starting servers is cheap (one listen per folder); do it without blocking activation.
   void startAll().then(() => panel?.refresh());
+  return { pendingApprovals: () => policy.queue.pending() };
 }
 
 export function deactivate(): void {

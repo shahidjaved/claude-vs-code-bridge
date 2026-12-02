@@ -155,6 +155,11 @@ export const COMMAND_DENYLIST: readonly string[] = [
   'workbench.action.terminal.runActiveFile',
   'workbench.extensions.installExtension',
   'workbench.extensions.uninstallExtension',
+  'workbench.extensions.command.installFromVSIX',
+  // Commands that run other commands or tasks would bypass this list and the run category.
+  'runCommands',
+  'workbench.action.tasks.',
+  'vscode.openFolder',
   'workbench.action.openSettingsJson',
   'workbench.action.openGlobalSettings',
   'workbench.action.openWorkspaceSettingsFile',
@@ -181,5 +186,6 @@ export const COMMAND_DENYLIST: readonly string[] = [
 ];
 
 export function isDeniedCommand(id: string): boolean {
-  return COMMAND_DENYLIST.some((d) => id.startsWith(d));
+  const lower = id.toLowerCase();
+  return COMMAND_DENYLIST.some((d) => lower.startsWith(d.toLowerCase()));
 }
