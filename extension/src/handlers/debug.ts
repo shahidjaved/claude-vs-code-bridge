@@ -559,6 +559,31 @@ export class DebugManager implements vscode.Disposable {
     }
   }
 
+  /** Sessions, the stop location when stopped, and every breakpoint (bridge-set or not). */
+  async statusLines(ctx: HandlerContext): Promise<string[]> {
+    const out: string[] = [];
+    const live = [...this.states.values()].filter((st) => !st.terminated);
+    if (!live.length) out.push('No debug session.');
+    else {
+      const active = vscode.debug.activeDebugSession;
+      out.push(`sessions (${live.length}): ${live.map((st) => `${st.session.name} (${st.session.type})${active && st.session.id === active.id ? ' [active]' : ''}`).join(', ')}`);
+      const st = this.stoppedState();
+      if (st) out.push(await this.describeStopped(ctx, st));
+      else out.push('state: running (not stopped)');
+    }
+    const bps = vscode.debug.breakpoints;
+    out.push(`breakpoints (${bps.length}):`);
+    for (const bp of bps.slice(0, ctx.maxResults)) {
+      const cond = bp.condition ? ` [${bp.condition}]` : '';
+      const off = bp.enabled ? '' : ' (disabled)';
+      if (bp instanceof vscode.SourceBreakpoint) out.push(`  ${rel(ctx, bp.location.uri)}:${bp.location.range.start.line + 1}${cond}${off}`);
+      else if (bp instanceof vscode.FunctionBreakpoint) out.push(`  function ${bp.functionName}${cond}${off}`);
+      else out.push(`  (other breakpoint)${cond}${off}`);
+    }
+    if (bps.length > ctx.maxResults) out.push(`  … ${bps.length - ctx.maxResults} more`);
+    return out;
+  }
+
   private async describeStopped(ctx: HandlerContext, st: SessionState): Promise<string> {
     const body = st.stopped ?? {};
     const out = [`Stopped: ${describeStop(body)}${body.threadId !== undefined ? ` (thread ${body.threadId})` : ''}`];

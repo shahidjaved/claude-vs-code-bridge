@@ -8,6 +8,7 @@ import { getDiagnostics } from './handlers/diagnostics.ts';
 import { findReferences, findSymbol, getCallHierarchy, getOutline, getTypeInfo, goToDefinition, status } from './handlers/navigation.ts';
 import { CodeActionCache, applyCodeAction, formatDocument, getCodeActions, organizeImports, renameSymbol } from './handlers/refactor.ts';
 import { getCompletions, getEditorContext, getSignatureHelp, showDiff, showInEditor } from './handlers/editor.ts';
+import { debugStatus, executeCommand, listCommands, listExtensions } from './handlers/environment.ts';
 import { getRecentEvents } from './handlers/events.ts';
 import { listTasks, runTask, runTaskTimeoutMs, terminateTask } from './handlers/tasks.ts';
 import { runInTerminal, runInTerminalTimeoutMs } from './handlers/terminal.ts';
@@ -91,6 +92,10 @@ export class BridgeServer implements vscode.Disposable {
       runTask: (p) => runTask(ctx(), tracker, p),
       terminateTask: (p) => terminateTask(ctx(), p),
       runInTerminal: (p) => runInTerminal(ctx(), p),
+      debugStatus: () => debugStatus(ctx(), debug),
+      listExtensions: async (p) => listExtensions(ctx(), p),
+      listCommands: (p) => listCommands(ctx(), p),
+      executeCommand: (p) => executeCommand(ctx(), p),
     };
   }
 

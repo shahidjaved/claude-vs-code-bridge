@@ -215,6 +215,31 @@ test('run_in_terminal captures output and exit code (or says shell integration i
   assert.match(outside.text, /^INVALID_INPUT: path is outside the workspace/);
 });
 
+test('debug_status, list_extensions, list_commands, execute_command', async () => {
+  await call('debugSetBreakpoints', { path: 'src/debug_demo.ts', lines: [3], condition: 'i == 2' });
+  try {
+    const st = await call('debugStatus', {});
+    assert.match(st.text, /No debug session/);
+    assert.match(st.text, /breakpoints \(\d+\):\n(?:.*\n)*? {2}src\/debug_demo\.ts:3 \[i == 2\]/);
+  } finally {
+    await call('debugClearBreakpoints', {});
+  }
+  const ext = await call('listExtensions', { filter: 'claude' });
+  assert.match(ext.text, /local\.claude-vscode-bridge \d+\.\d+\.\d+ \*/);
+  const builtin = await call('listExtensions', { filter: 'vscode.git', include_builtin: true });
+  assert.match(builtin.text, /vscode\.git /);
+  const cmds = await call('listCommands', { filter: 'formatDocument' });
+  assert.match(cmds.text, /^editor\.action\.formatDocument$/m);
+  const short = await call('listCommands', { filter: 'a' });
+  assert.match(short.text, /^INVALID_INPUT:/);
+  const blocked = await call('executeCommand', { command: 'git.commit' });
+  assert.match(blocked.text, /^INVALID_INPUT: command "git\.commit" is blocked/);
+  const unknown = await call('executeCommand', { command: 'no.such.command' });
+  assert.match(unknown.text, /^NOT_FOUND:/);
+  const ran = await call('executeCommand', { command: 'workbench.action.files.saveAll' });
+  assert.match(ran.text, /^Command ran/);
+});
+
 test('list_tests and run_tests (vitest) report the deliberate failure with file:line', async () => {
   const list = await call('listTests', {});
   assert.match(list.text, /vitest \(3 tests\)/);

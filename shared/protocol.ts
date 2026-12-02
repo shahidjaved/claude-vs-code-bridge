@@ -226,6 +226,25 @@ export interface RunInTerminalParams {
   max_output_lines?: number;
 }
 
+export interface DebugStatusParams {
+  [key: string]: never;
+}
+
+export interface ListExtensionsParams {
+  filter?: string;
+  include_builtin?: boolean;
+}
+
+export interface ListCommandsParams {
+  /** Substring of the command id (at least 2 characters). */
+  filter: string;
+}
+
+export interface ExecuteCommandParams {
+  command: string;
+  args?: JsonValue[];
+}
+
 export interface MethodParams {
   status: StatusParams;
   getDiagnostics: GetDiagnosticsParams;
@@ -261,6 +280,10 @@ export interface MethodParams {
   runTask: RunTaskParams;
   terminateTask: TerminateTaskParams;
   runInTerminal: RunInTerminalParams;
+  debugStatus: DebugStatusParams;
+  listExtensions: ListExtensionsParams;
+  listCommands: ListCommandsParams;
+  executeCommand: ExecuteCommandParams;
 }
 
 export type Method = keyof MethodParams;
@@ -300,6 +323,10 @@ export const METHODS: readonly Method[] = [
   'runTask',
   'terminateTask',
   'runInTerminal',
+  'debugStatus',
+  'listExtensions',
+  'listCommands',
+  'executeCommand',
 ];
 
 export interface DiagnosticCounts {

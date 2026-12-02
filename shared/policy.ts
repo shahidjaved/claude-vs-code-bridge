@@ -53,6 +53,10 @@ export const METHOD_CATEGORY: Readonly<Record<Method, Category>> = {
   runTask: 'run',
   terminateTask: 'run',
   runInTerminal: 'run',
+  debugStatus: 'read',
+  listExtensions: 'read',
+  listCommands: 'read',
+  executeCommand: 'command',
 };
 
 /** The MCP tool name Claude sees for each method. */
@@ -91,6 +95,10 @@ export const TOOL_NAME: Readonly<Record<Method, string>> = {
   runTask: 'run_task',
   terminateTask: 'terminate_task',
   runInTerminal: 'run_in_terminal',
+  debugStatus: 'debug_status',
+  listExtensions: 'list_extensions',
+  listCommands: 'list_commands',
+  executeCommand: 'execute_command',
 };
 
 function field(params: unknown, name: string): unknown {
