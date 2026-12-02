@@ -16,11 +16,17 @@ const vsix = readdirSync(join(root, 'extension'))
 if (!vsix) throw new Error('No .vsix produced.');
 run(`code --install-extension "${join(root, 'extension', vsix)}" --force`);
 
+const repo = root.replace(/\\/g, '/');
 console.log(`
-Installed ${vsix}. Reload VS Code windows (Developer: Reload Window) to activate it.
+Installed ${vsix}. Reload any open VS Code windows (Developer: Reload Window) to activate it.
 
-Now install the Claude Code plugin. In Claude Code, run:
-  /plugin marketplace add ${root.replace(/\\/g, '/')}
+Next, install the Claude Code plugin (one time). From a terminal:
+  claude plugin marketplace add "${repo}"
+  claude plugin install vscode-bridge@claude-vscode-bridge-local
+
+or inside the Claude Code CLI (not available in the VS Code extension):
+  /plugin marketplace add ${repo}
   /plugin install vscode-bridge@claude-vscode-bridge-local
-Then restart Claude Code and run /mcp to confirm the "vscode" server's tools are listed.
+
+Then start a new Claude Code session and ask it to run the bridge_status tool.
 `);

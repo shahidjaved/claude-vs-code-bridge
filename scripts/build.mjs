@@ -29,6 +29,7 @@ await Promise.all([
   build({ ...common, entryPoints: [r('hooks-src/bridge-client.ts')], outfile: r('plugin/scripts/bridge-client.cjs'), format: 'cjs' }),
   build({ ...common, entryPoints: [r('hooks-src/pre-tool-use.ts')], outfile: r('plugin/scripts/pre-tool-use.cjs'), format: 'cjs', plugins: [bridgeClientExternal] }),
   build({ ...common, entryPoints: [r('hooks-src/post-tool-use.ts')], outfile: r('plugin/scripts/post-tool-use.cjs'), format: 'cjs', plugins: [bridgeClientExternal] }),
+  build({ ...common, entryPoints: [r('hooks-src/session-start.ts')], outfile: r('plugin/scripts/session-start.cjs'), format: 'cjs', plugins: [bridgeClientExternal] }),
   build({ ...common, entryPoints: [r('extension/src/test/runTest.ts')], outfile: r('extension/out-test/runTest.js'), format: 'cjs', external: ['@vscode/test-electron'] }),
   build({ ...common, entryPoints: [r('extension/src/test/suite.ts')], outfile: r('extension/out-test/suite.js'), format: 'cjs', external: ['vscode'] }),
 ]);

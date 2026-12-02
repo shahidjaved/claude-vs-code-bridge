@@ -1,6 +1,7 @@
 ---
 name: editor-first
-description: Use whenever reading, searching, checking, refactoring, testing or debugging code in Python, C#, TypeScript or JavaScript while the VS Code bridge is available. Routes error checks, symbol lookup, usages, renames, quick fixes, test runs and debugging to VS Code bridge tools instead of tsc/eslint/pyright/mypy/dotnet build/grep/rg/sed/pytest/dotnet test/vitest/jest/print-debugging.
+description: Use for any code work in Python, C#, TypeScript or JavaScript while the VS Code bridge is running, and always before debugging. Finds definitions/usages, checks errors, renames, runs tests and debugs (breakpoints, variables, stepping) through the user's VS Code instead of grep/rg, tsc/eslint/pyright/mypy/dotnet build, sed, pytest/dotnet test/vitest/jest, and print/console.log/Console.WriteLine debugging.
+when_to_use: A bug, crash, exception, wrong value or failing test needs explaining; you need where a symbol is defined or used; you are about to grep for an identifier, read a whole source file, run a type-checker or build to see errors, run a test runner, or add print/log statements to see runtime values; you are delegating code work to a subagent.
 ---
 
 # Editor-first code work
@@ -25,6 +26,8 @@ The `vscode` MCP server (tools named `mcp__plugin_vscode-bridge_vscode__*`) answ
 | Find out why code misbehaves at runtime | debugger: `debug_set_breakpoints` → `debug_start` → `debug_get_variables` / `debug_evaluate` / `debug_step` → `debug_stop` | adding print/console.log statements and rerunning |
 
 ## Debugging workflow
+
+Debug before you edit. If another skill or plan says to "add logging" or "add diagnostic instrumentation" to gather evidence, gather it with breakpoints and `debug_evaluate` first; they show the same values without touching the code. When you hand code work to a subagent, tell it these tools exist and to use them.
 
 1. Set breakpoints first with `debug_set_breakpoints` (`{ path, lines, condition? }`). A condition such as `i == 3` skips straight to the interesting iteration.
 2. Start with `debug_start`: pass `program` for a file (Python, JS/TS, or a C# `.cs`/`.csproj`, which is built first) or `config` for a `.vscode/launch.json` entry. It returns the first stop (location, source line, top stack frames) or "running".

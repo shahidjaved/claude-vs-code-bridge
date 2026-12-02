@@ -22,12 +22,21 @@ test('type-check / lint commands go to get_diagnostics', () => {
     'python -m mypy app',
     'uv run mypy app',
     'ruff check .',
-    'dotnet build',
-    'dotnet build MyApp.sln',
     'cd src && npx tsc --noEmit',
   ]) {
     assert.equal(tool(cmd), 'get_diagnostics', cmd);
+    assert.equal(matchCommand(cmd)?.hint, undefined, cmd);
   }
+});
+
+test('plain dotnet build only hints at get_diagnostics (C# analysis may be open-files only)', () => {
+  for (const cmd of ['dotnet build', 'dotnet build MyApp.sln', 'cd src && dotnet build']) {
+    const r = matchCommand(cmd);
+    assert.equal(r?.tool.replace(/^.*__/, ''), 'get_diagnostics', cmd);
+    assert.equal(r?.hint, true, cmd);
+  }
+  // A blocking segment still wins over the dotnet build hint.
+  assert.equal(matchCommand('dotnet build && npx tsc --noEmit')?.hint, undefined);
 });
 
 test('builds that produce output and fixers are allowed', () => {

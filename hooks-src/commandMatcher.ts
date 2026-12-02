@@ -3,11 +3,15 @@
  * Pure function, no I/O, so it is unit-tested directly.
  */
 
-export const TOOL_PREFIX = 'mcp__plugin_vscode-bridge_vscode__';
+import { classifyPattern, TOOL_PREFIX } from './guidance.ts';
+
+export { TOOL_PREFIX };
 
 export interface Redirect {
   tool: string;
   reason: string;
+  /** true: don't block, just add `reason` as context for Claude. */
+  hint?: boolean;
 }
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_.]*$/;
@@ -126,7 +130,15 @@ function checkTypecheck(tokens: string[]): Redirect | undefined {
   if (head === 'ruff' && args[0] === 'check' && !has(args, '--fix', '--unsafe-fixes', '--watch', '--statistics', '--output-format')) return diag('Ruff/Pylance', 'ruff check');
   if (head === 'dotnet' && args[0] === 'build') {
     const producesOutput = has(args, '-c', '--configuration', '-o', '--output', '-r', '--runtime', '-p', '/p', '--property', '-t', '/t', '--target', '-f', '--framework', '--self-contained', '--no-restore');
-    if (!producesOutput) return diag('C#', 'dotnet build');
+    // Hint only: C# Dev Kit analyses open files by default, so get_diagnostics can miss errors
+    // in unopened files, and it never reports MSBuild/restore/generator failures.
+    if (!producesOutput) {
+      return {
+        tool: `${TOOL_PREFIX}get_diagnostics`,
+        hint: true,
+        reason: `Tip: for a quick error check, ${TOOL_PREFIX}get_diagnostics returns C# language-server errors instantly without a build. It may only cover open files, so keep using dotnet build for a full-solution check.`,
+      };
+    }
   }
   return undefined;
 }
@@ -228,6 +240,21 @@ function symbolRedirect(pattern: string, cmd: string): Redirect {
   };
 }
 
+/** Deny for one code symbol, hint for a list of symbols, nothing for plain text. */
+function searchRedirect(pattern: string | undefined, cmd: string): Redirect | undefined {
+  const c = classifyPattern(pattern);
+  if (!c) return undefined;
+  if (c.kind === 'symbol') return symbolRedirect(c.names[0], cmd);
+  if (c.kind === 'symbols') {
+    return {
+      tool: `${TOOL_PREFIX}find_symbol`,
+      hint: true,
+      reason: `Tip: ${c.names.slice(0, 5).map((n) => `"${n}"`).join(', ')} look like code symbols. ${TOOL_PREFIX}find_symbol / ${TOOL_PREFIX}find_references (one call per name) give exact definitions and usages without matches in comments or strings.`,
+    };
+  }
+  return undefined;
+}
+
 function checkSearch(tokens: string[], segment: string, fullCommand: string): Redirect | undefined {
   if (!tokens.length) return undefined;
   const head = basename(tokens[0]);
@@ -237,27 +264,23 @@ function checkSearch(tokens: string[], segment: string, fullCommand: string): Re
     const recursive = args.some((a) => /^-[A-Za-z]*[rR]/.test(a) && !a.startsWith('--')) || has(args, '--recursive', '--dereference-recursive');
     if (!recursive) return undefined;
     const { pattern, paths } = patternAndPaths(args, VALUE_FLAGS.grep, ['-e', '--regexp']);
-    if (isIdentifierPattern(pattern) && !onlyNonCodeFiles(paths)) return symbolRedirect(pattern as string, 'grep -r');
-    return undefined;
+    return onlyNonCodeFiles(paths) ? undefined : searchRedirect(pattern, 'grep -r');
   }
   if (head === 'rg' || head === 'ripgrep') {
     if (has(args, '--files', '--type-list', '--version', '--help')) return undefined;
     const { pattern, paths } = patternAndPaths(args, VALUE_FLAGS.rg, ['-e', '--regexp']);
-    if (isIdentifierPattern(pattern) && !onlyNonCodeFiles(paths)) return symbolRedirect(pattern as string, 'rg');
-    return undefined;
+    return onlyNonCodeFiles(paths) ? undefined : searchRedirect(pattern, 'rg');
   }
   if (head === 'git' && args[0] === 'grep') {
     const { pattern, paths } = patternAndPaths(args.slice(1), VALUE_FLAGS.gitgrep, ['-e']);
-    if (isIdentifierPattern(pattern) && !onlyNonCodeFiles(paths)) return symbolRedirect(pattern as string, 'git grep');
-    return undefined;
+    return onlyNonCodeFiles(paths) ? undefined : searchRedirect(pattern, 'git grep');
   }
   if (head === 'findstr') {
     if (!args.some((a) => /^\/[a-z]*s/i.test(a))) return undefined;
     const positional = args.filter((a) => !a.startsWith('/'));
     const explicit = args.find((a) => /^\/c:/i.test(a));
     const pattern = explicit ? explicit.slice(3) : positional[0];
-    if (isIdentifierPattern(pattern)) return symbolRedirect(pattern as string, 'findstr /s');
-    return undefined;
+    return searchRedirect(pattern, 'findstr /s');
   }
   if (/select-string|^sls$/i.test(head) || /\bselect-string\b/i.test(segment)) {
     const recursive = /-recurse\b|\b(get-childitem|gci|ls|dir)\b[^|]*\s-r(ecurse)?\b/i.test(fullCommand);
@@ -268,7 +291,7 @@ function checkSearch(tokens: string[], segment: string, fullCommand: string): Re
       const ssIdx = tokens.findIndex((t) => /select-string|^sls$/i.test(t));
       pattern = tokens.slice(ssIdx + 1).find((t) => !t.startsWith('-'));
     }
-    if (isIdentifierPattern(pattern)) return symbolRedirect(pattern as string, 'Select-String -Recurse');
+    return searchRedirect(pattern, 'Select-String -Recurse');
   }
   return undefined;
 }
@@ -314,13 +337,23 @@ function stripXargs(tokens: string[]): string[] {
   return tokens.slice(i);
 }
 
-/** Returns a redirect if the command should be replaced by a bridge tool, otherwise undefined. */
+/** Tokens of each command segment (xargs stripped), for callers that inspect commands themselves. */
+export function commandTokens(command: string): string[][] {
+  return splitSegments(command).map((seg) => stripXargs(tokenize(seg)));
+}
+
+/**
+ * Returns a redirect if the command should be replaced by a bridge tool, otherwise undefined.
+ * A blocking redirect in any segment wins over a hint.
+ */
 export function matchCommand(command: string): Redirect | undefined {
   if (!command || command.includes(ALLOW_MARKER)) return undefined;
+  let hint: Redirect | undefined;
   for (const segment of splitSegments(command)) {
     const tokens = stripXargs(tokenize(segment));
     const r = checkTypecheck(tokens) ?? checkTests(tokens) ?? checkSearch(tokens, segment, command) ?? checkInPlaceRename(tokens, command);
-    if (r) return r;
+    if (r && !r.hint) return r;
+    hint ??= r;
   }
-  return undefined;
+  return hint;
 }

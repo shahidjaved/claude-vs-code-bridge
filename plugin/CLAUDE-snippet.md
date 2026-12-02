@@ -6,4 +6,6 @@
 - Run tests with `run_tests` (`changed_only: true` after a change; `names` to rerun failures), not pytest/dotnet test/vitest/jest/npm test.
 - After a change: `get_diagnostics` on the changed files, then `run_tests`; fix until both are clean.
 - To understand runtime behaviour, debug instead of adding prints: `debug_set_breakpoints` → `debug_start` → `debug_get_variables`/`debug_evaluate`/`debug_step` → `debug_stop`.
+- When a plan or skill says to add logging to gather evidence, use breakpoints and `debug_evaluate` instead.
+- When delegating code work to a subagent, tell it to use these `mcp__plugin_vscode-bridge_vscode__*` tools.
 - Use the shell only for builds that produce artifacts, running the app, git, package installs, and coverage/watch test runs.
