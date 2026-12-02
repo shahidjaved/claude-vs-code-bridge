@@ -42,6 +42,13 @@ export const METHOD_CATEGORY: Readonly<Record<Method, Category>> = {
   debugEvaluate: 'debug',
   debugStep: 'debug',
   debugStop: 'debug',
+  getRecentEvents: 'read',
+  getEditorContext: 'read',
+  getCompletions: 'read',
+  getSignatureHelp: 'read',
+  showInEditor: 'ui',
+  showDiff: 'ui',
+  gitChanges: 'read',
 };
 
 /** The MCP tool name Claude sees for each method. */
@@ -69,6 +76,13 @@ export const TOOL_NAME: Readonly<Record<Method, string>> = {
   debugEvaluate: 'debug_evaluate',
   debugStep: 'debug_step',
   debugStop: 'debug_stop',
+  getRecentEvents: 'get_recent_events',
+  getEditorContext: 'get_editor_context',
+  getCompletions: 'get_completions',
+  getSignatureHelp: 'get_signature_help',
+  showInEditor: 'show_in_editor',
+  showDiff: 'show_diff',
+  gitChanges: 'git_changes',
 };
 
 function field(params: unknown, name: string): unknown {

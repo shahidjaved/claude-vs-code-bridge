@@ -153,6 +153,39 @@ test('get_recent_events records saves and edits without file contents', async ()
   }
 });
 
+test('editor context: active file, cursor and selection', async () => {
+  const root = vscode.workspace.workspaceFolders![0].uri.fsPath;
+  const doc = await vscode.workspace.openTextDocument(path.join(root, 'src/app.ts'));
+  const editor = await vscode.window.showTextDocument(doc, { preview: false });
+  editor.selection = new vscode.Selection(4, 0, 4, 11);
+  const r = await call('getEditorContext', {});
+  assert.match(r.text, /active: src\/app\.ts \(typescript/);
+  assert.match(r.text, /selection 5:1-5:12 \(1 line\):\n {2}const label/);
+  assert.match(r.text, /open tabs \(\d+\):.*src\/app\.ts/);
+});
+
+test('completions and signature help come from the language server', async () => {
+  const c = await call('getCompletions', { path: 'src/app.ts', line: 8, column: 6 });
+  assert.match(c.text, /^push \(Method\)/m);
+  const s = await call('getSignatureHelp', { path: 'src/app.ts', line: 4, column: 28 });
+  assert.match(s.text, /add\(a: number, b: number\): number/);
+  assert.match(s.text, /active parameter: b/);
+  const none = await call('getSignatureHelp', { path: 'src/app.ts', line: 1, column: 1 });
+  assert.match(none.text, /^NOT_FOUND:/);
+});
+
+test('show_in_editor, show_diff and git_changes', async () => {
+  const shown = await call('showInEditor', { path: 'src/math.ts', line: 2, end_line: 3 });
+  assert.match(shown.text, /^Opened src\/math\.ts at 2-3/);
+  assert.equal(vscode.window.activeTextEditor?.selection.start.line, 1);
+  const diff = await call('showDiff', { path: 'src/app.ts', against: 'src/report.ts' });
+  assert.match(diff.text, /^Opened diff/);
+  const outside = await call('showInEditor', { path: '../../package.json' });
+  assert.match(outside.text, /^INVALID_INPUT: path is outside the workspace/);
+  const git = await call('gitChanges', {});
+  assert.match(git.text, /^(branch: |CAPABILITY_UNAVAILABLE:)/);
+});
+
 test('list_tests and run_tests (vitest) report the deliberate failure with file:line', async () => {
   const list = await call('listTests', {});
   assert.match(list.text, /vitest \(3 tests\)/);

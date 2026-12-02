@@ -29,6 +29,13 @@ export function inWorkspace(ctx: HandlerContext, uri: vscode.Uri): boolean {
   return uri.scheme === 'file' && isInside(ctx.root, uri.fsPath);
 }
 
+/** A path input as a URI, refusing anything outside the workspace folder. */
+export function workspaceUri(ctx: HandlerContext, p: string): vscode.Uri {
+  const uri = uriFor(ctx, p);
+  if (!inWorkspace(ctx, uri)) throw new UserError(`INVALID_INPUT: path is outside the workspace: ${p}`);
+  return uri;
+}
+
 export async function openDoc(ctx: HandlerContext, p: string): Promise<vscode.TextDocument> {
   const uri = uriFor(ctx, p);
   try {

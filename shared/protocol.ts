@@ -159,6 +159,46 @@ export interface DebugStepParams {
   timeout_ms?: number;
 }
 
+export interface GetRecentEventsParams {
+  /** Sequence number from the previous call's "next since"; omitted = the latest `limit` events. */
+  since?: number;
+  categories?: EventCategory[];
+  limit?: number;
+  /** Include events from the window's other workspace folders. */
+  all_folders?: boolean;
+}
+
+export interface GetEditorContextParams {
+  /** Cap on selected text returned (default 2000). */
+  max_selection_chars?: number;
+}
+
+export interface CompletionParams extends PositionInput {
+  /** Trigger character, e.g. "." */
+  trigger?: string;
+  limit?: number;
+}
+
+export interface SignatureHelpParams extends PositionInput {
+  trigger?: string;
+}
+
+export interface ShowInEditorParams {
+  path: string;
+  line?: number;
+  end_line?: number;
+}
+
+export interface ShowDiffParams {
+  path: string;
+  /** Another workspace file to compare with; default: the file's git HEAD version. */
+  against?: string;
+}
+
+export interface GitChangesParams {
+  [key: string]: never;
+}
+
 export interface MethodParams {
   status: StatusParams;
   getDiagnostics: GetDiagnosticsParams;
@@ -183,6 +223,13 @@ export interface MethodParams {
   debugEvaluate: DebugEvaluateParams;
   debugStep: DebugStepParams;
   debugStop: Record<string, never>;
+  getRecentEvents: GetRecentEventsParams;
+  getEditorContext: GetEditorContextParams;
+  getCompletions: CompletionParams;
+  getSignatureHelp: SignatureHelpParams;
+  showInEditor: ShowInEditorParams;
+  showDiff: ShowDiffParams;
+  gitChanges: GitChangesParams;
 }
 
 export type Method = keyof MethodParams;
@@ -211,6 +258,13 @@ export const METHODS: readonly Method[] = [
   'debugEvaluate',
   'debugStep',
   'debugStop',
+  'getRecentEvents',
+  'getEditorContext',
+  'getCompletions',
+  'getSignatureHelp',
+  'showInEditor',
+  'showDiff',
+  'gitChanges',
 ];
 
 export interface DiagnosticCounts {
