@@ -199,6 +199,33 @@ export interface GitChangesParams {
   [key: string]: never;
 }
 
+export interface ListTasksParams {
+  filter?: string;
+}
+
+export interface RunTaskParams {
+  /** Task label/name as list_tasks shows it. */
+  name: string;
+  /** Task source (e.g. "Workspace", "npm", "typescript") when several tasks share a name. */
+  source?: string;
+  /** How long to wait for the task to end (default 300000; 15000 for background tasks). */
+  wait_ms?: number;
+}
+
+export interface TerminateTaskParams {
+  name: string;
+}
+
+export interface RunInTerminalParams {
+  command: string;
+  /** Working directory inside the workspace (default: the folder root). */
+  cwd?: string;
+  /** Default 120000. */
+  timeout_ms?: number;
+  /** Default 200. */
+  max_output_lines?: number;
+}
+
 export interface MethodParams {
   status: StatusParams;
   getDiagnostics: GetDiagnosticsParams;
@@ -230,6 +257,10 @@ export interface MethodParams {
   showInEditor: ShowInEditorParams;
   showDiff: ShowDiffParams;
   gitChanges: GitChangesParams;
+  listTasks: ListTasksParams;
+  runTask: RunTaskParams;
+  terminateTask: TerminateTaskParams;
+  runInTerminal: RunInTerminalParams;
 }
 
 export type Method = keyof MethodParams;
@@ -265,6 +296,10 @@ export const METHODS: readonly Method[] = [
   'showInEditor',
   'showDiff',
   'gitChanges',
+  'listTasks',
+  'runTask',
+  'terminateTask',
+  'runInTerminal',
 ];
 
 export interface DiagnosticCounts {

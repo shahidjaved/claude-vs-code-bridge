@@ -1,0 +1,28 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "check",
+      "type": "process",
+      "command": "node",
+      "args": ["${workspaceFolder}/../../node_modules/typescript/bin/tsc", "--noEmit", "-p", "."],
+      "problemMatcher": "$tsc",
+      "group": "build"
+    },
+    {
+      "label": "fail",
+      "type": "process",
+      "command": "node",
+      "args": ["-e", "process.exit(3)"],
+      "problemMatcher": []
+    },
+    {
+      "label": "watch",
+      "type": "process",
+      "command": "node",
+      "args": ["${workspaceFolder}/../../node_modules/typescript/bin/tsc", "--noEmit", "-w", "-p", "."],
+      "isBackground": true,
+      "problemMatcher": "$tsc-watch"
+    }
+  ]
+}

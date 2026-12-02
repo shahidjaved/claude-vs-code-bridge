@@ -186,6 +186,35 @@ test('show_in_editor, show_diff and git_changes', async () => {
   assert.match(git.text, /^(branch: |CAPABILITY_UNAVAILABLE:)/);
 });
 
+test('tasks: list, exit codes, problems from the problem matcher, background tasks', async () => {
+  const list = await call('listTasks', {});
+  for (const name of ['check', 'fail', 'watch']) assert.match(list.text, new RegExp(`^  ${name} `, 'm'));
+  const fail = await call('runTask', { name: 'fail' });
+  assert.match(fail.text, /Task "fail" exited with code 3/);
+  const check = await call('runTask', { name: 'check' });
+  assert.match(check.text, /Task "check" exited with code [12]/);
+  assert.match(check.text, /src\/app\.ts:5 error \[ts 2322\]/);
+  const missing = await call('runTask', { name: 'nope' });
+  assert.match(missing.text, /^NOT_FOUND: no task named "nope"/);
+  const watch = await call('runTask', { name: 'watch', wait_ms: 10000 });
+  assert.match(watch.text, /Task "watch" is still running after 10 s/);
+  const stop = await call('terminateTask', { name: 'watch' });
+  assert.match(stop.text, /^Terminated task "watch"/);
+});
+
+test('run_in_terminal captures output and exit code (or says shell integration is unavailable)', async () => {
+  const r = await call('runInTerminal', { command: 'node -e "console.log(41+1); process.exit(4)"', timeout_ms: 30000 });
+  if (/^CAPABILITY_UNAVAILABLE:/.test(r.text)) {
+    assert.match(r.text, /shell integration/);
+    return;
+  }
+  // PowerShell's shell integration reports only success/failure ($?), so a failing command may show 1.
+  assert.match(r.text, process.platform === 'win32' ? /^exit code: [14]$/m : /^exit code: 4$/m);
+  assert.match(r.text, /^42$/m);
+  const outside = await call('runInTerminal', { command: 'echo hi', cwd: '../..' });
+  assert.match(outside.text, /^INVALID_INPUT: path is outside the workspace/);
+});
+
 test('list_tests and run_tests (vitest) report the deliberate failure with file:line', async () => {
   const list = await call('listTests', {});
   assert.match(list.text, /vitest \(3 tests\)/);

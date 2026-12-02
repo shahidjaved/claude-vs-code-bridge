@@ -9,6 +9,8 @@ import { findReferences, findSymbol, getCallHierarchy, getOutline, getTypeInfo, 
 import { CodeActionCache, applyCodeAction, formatDocument, getCodeActions, organizeImports, renameSymbol } from './handlers/refactor.ts';
 import { getCompletions, getEditorContext, getSignatureHelp, showDiff, showInEditor } from './handlers/editor.ts';
 import { getRecentEvents } from './handlers/events.ts';
+import { listTasks, runTask, runTaskTimeoutMs, terminateTask } from './handlers/tasks.ts';
+import { runInTerminal, runInTerminalTimeoutMs } from './handlers/terminal.ts';
 import { gitChanges } from './util/git.ts';
 import { listTests, runTests, testTimeoutMs } from './handlers/tests.ts';
 import { UserError, type HandlerContext } from './util/vsc.ts';
@@ -85,6 +87,10 @@ export class BridgeServer implements vscode.Disposable {
       showInEditor: (p) => showInEditor(ctx(), p),
       showDiff: (p) => showDiff(ctx(), p),
       gitChanges: () => gitChanges(ctx()),
+      listTasks: (p) => listTasks(ctx(), p),
+      runTask: (p) => runTask(ctx(), tracker, p),
+      terminateTask: (p) => terminateTask(ctx(), p),
+      runInTerminal: (p) => runInTerminal(ctx(), p),
     };
   }
 
@@ -228,6 +234,8 @@ export class BridgeServer implements vscode.Disposable {
     // debug_start may build a C# project first; waits and steps carry their own timeouts.
     if (method === 'debugStart') timeoutMs = 240000 + Number((params as MethodParams['debugStart']).wait_ms ?? 5000);
     if (method === 'debugWaitForStop' || method === 'debugStep') timeoutMs = Number((params as MethodParams['debugWaitForStop']).timeout_ms ?? 30000) + 15000;
+    if (method === 'runTask') timeoutMs = runTaskTimeoutMs(params as MethodParams['runTask']);
+    if (method === 'runInTerminal') timeoutMs = runInTerminalTimeoutMs(params as MethodParams['runInTerminal']);
     const started = Date.now();
     let timer: NodeJS.Timeout | undefined;
     try {

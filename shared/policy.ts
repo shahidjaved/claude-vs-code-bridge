@@ -49,6 +49,10 @@ export const METHOD_CATEGORY: Readonly<Record<Method, Category>> = {
   showInEditor: 'ui',
   showDiff: 'ui',
   gitChanges: 'read',
+  listTasks: 'read',
+  runTask: 'run',
+  terminateTask: 'run',
+  runInTerminal: 'run',
 };
 
 /** The MCP tool name Claude sees for each method. */
@@ -83,6 +87,10 @@ export const TOOL_NAME: Readonly<Record<Method, string>> = {
   showInEditor: 'show_in_editor',
   showDiff: 'show_diff',
   gitChanges: 'git_changes',
+  listTasks: 'list_tasks',
+  runTask: 'run_task',
+  terminateTask: 'terminate_task',
+  runInTerminal: 'run_in_terminal',
 };
 
 function field(params: unknown, name: string): unknown {

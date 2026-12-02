@@ -3,5 +3,5 @@
   "compilerOptions": {
     "lib": ["ES2022"]
   },
-  "include": ["*.ts", "../extension/src/util/paths.ts", "../extension/src/util/positions.ts", "../extension/src/util/symbols.ts", "../extension/src/util/markdown.ts", "../hooks-src/commandMatcher.ts", "../hooks-src/guidance.ts", "../extension/src/debug/model.ts", "../extension/src/activity/*.ts", "../extension/src/security/approvalQueue.ts", "../extension/src/events/ring.ts", "../extension/src/events/baseline.ts", "../shared/**/*.ts"]
+  "include": ["*.ts", "../extension/src/util/paths.ts", "../extension/src/util/positions.ts", "../extension/src/util/symbols.ts", "../extension/src/util/markdown.ts", "../hooks-src/commandMatcher.ts", "../hooks-src/guidance.ts", "../extension/src/debug/model.ts", "../extension/src/activity/*.ts", "../extension/src/security/approvalQueue.ts", "../extension/src/events/ring.ts", "../extension/src/events/baseline.ts", "../extension/src/util/text.ts", "../shared/**/*.ts"]
 }
