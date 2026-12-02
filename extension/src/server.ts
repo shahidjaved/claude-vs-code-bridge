@@ -9,6 +9,7 @@ import { findReferences, findSymbol, getCallHierarchy, getOutline, getTypeInfo, 
 import { CodeActionCache, applyCodeAction, formatDocument, getCodeActions, organizeImports, renameSymbol } from './handlers/refactor.ts';
 import { getCompletions, getEditorContext, getSignatureHelp, showDiff, showInEditor } from './handlers/editor.ts';
 import { debugStatus, executeCommand, listCommands, listExtensions } from './handlers/environment.ts';
+import { analyzeImpact, sessionReport, understandContext, validateChanges, validateTimeoutMs } from './handlers/composite.ts';
 import { getRecentEvents } from './handlers/events.ts';
 import { listTasks, runTask, runTaskTimeoutMs, terminateTask } from './handlers/tasks.ts';
 import { runInTerminal, runInTerminalTimeoutMs } from './handlers/terminal.ts';
@@ -96,6 +97,10 @@ export class BridgeServer implements vscode.Disposable {
       listExtensions: async (p) => listExtensions(ctx(), p),
       listCommands: (p) => listCommands(ctx(), p),
       executeCommand: (p) => executeCommand(ctx(), p),
+      understandContext: (p) => understandContext(ctx(), p),
+      analyzeImpact: (p) => analyzeImpact(ctx(), p),
+      validateChanges: (p) => validateChanges(ctx(), tracker, services.baselines, p),
+      sessionReport: async (p) => sessionReport(ctx(), services.activity, p),
     };
   }
 
@@ -240,6 +245,10 @@ export class BridgeServer implements vscode.Disposable {
     if (method === 'debugStart') timeoutMs = 240000 + Number((params as MethodParams['debugStart']).wait_ms ?? 5000);
     if (method === 'debugWaitForStop' || method === 'debugStep') timeoutMs = Number((params as MethodParams['debugWaitForStop']).timeout_ms ?? 30000) + 15000;
     if (method === 'runTask') timeoutMs = runTaskTimeoutMs(params as MethodParams['runTask']);
+    if (method === 'validateChanges') {
+      const v = params as MethodParams['validateChanges'];
+      timeoutMs = validateTimeoutMs(v, testTimeoutMs({}), runTaskTimeoutMs({ name: v.task ?? '' }));
+    }
     if (method === 'runInTerminal') timeoutMs = runInTerminalTimeoutMs(params as MethodParams['runInTerminal']);
     const started = Date.now();
     let timer: NodeJS.Timeout | undefined;

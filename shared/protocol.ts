@@ -245,6 +245,29 @@ export interface ExecuteCommandParams {
   args?: JsonValue[];
 }
 
+export interface UnderstandContextParams {
+  [key: string]: never;
+}
+
+export type AnalyzeImpactParams = PositionInput;
+
+export interface ValidateChangesParams {
+  /** Files to validate; default: uncommitted changes (git). */
+  paths?: string[];
+  /** Run tests affected by the files (default true). */
+  run_tests?: boolean;
+  /** A VS Code task to run as well (e.g. a build); needs "run" approval. */
+  task?: string;
+  /** Make the current diagnostics the new baseline. */
+  reset_baseline?: boolean;
+}
+
+export interface SessionReportParams {
+  /** ISO date/time; default: since the VS Code window started. */
+  since?: string;
+  all_folders?: boolean;
+}
+
 export interface MethodParams {
   status: StatusParams;
   getDiagnostics: GetDiagnosticsParams;
@@ -284,6 +307,10 @@ export interface MethodParams {
   listExtensions: ListExtensionsParams;
   listCommands: ListCommandsParams;
   executeCommand: ExecuteCommandParams;
+  understandContext: UnderstandContextParams;
+  analyzeImpact: AnalyzeImpactParams;
+  validateChanges: ValidateChangesParams;
+  sessionReport: SessionReportParams;
 }
 
 export type Method = keyof MethodParams;
@@ -327,6 +354,10 @@ export const METHODS: readonly Method[] = [
   'listExtensions',
   'listCommands',
   'executeCommand',
+  'understandContext',
+  'analyzeImpact',
+  'validateChanges',
+  'sessionReport',
 ];
 
 export interface DiagnosticCounts {

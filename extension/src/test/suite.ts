@@ -240,6 +240,47 @@ test('debug_status, list_extensions, list_commands, execute_command', async () =
   assert.match(ran.text, /^Command ran/);
 });
 
+test('understand_current_context and analyze_change_impact', async () => {
+  const root = vscode.workspace.workspaceFolders![0].uri.fsPath;
+  const doc = await vscode.workspace.openTextDocument(path.join(root, 'src/math.ts'));
+  const editor = await vscode.window.showTextDocument(doc, { preview: false });
+  const line = doc.getText().split(/\r?\n/).findIndex((l) => /return a \+ b/.test(l));
+  editor.selection = new vscode.Selection(line, 4, line, 4);
+  const ctxText = (await call('understandContext', {})).text;
+  assert.match(ctxText, /## Editor\nactive: src\/math\.ts/);
+  assert.match(ctxText, /## Symbol at cursor\nFunction add/);
+  assert.match(ctxText, /## Outline/);
+  assert.match(ctxText, /## Problems in src\/math\.ts/);
+  assert.match(ctxText, /## Git\n(branch: |git: unavailable)/);
+  const impact = (await call('analyzeImpact', { path: 'src/math.ts', symbol: 'add' })).text;
+  assert.match(impact, /## Definition\nsrc\/math\.ts:\d+/);
+  assert.match(impact, /## References \(\d+ in \d+ files\)[\s\S]*src\/app\.ts[\s\S]*src\/report\.ts/);
+  assert.match(impact, /## Tests that may be affected\n[\s\S]*src\/math\.test\.ts/);
+});
+
+test('validate_changes reports an introduced error as new; session_report lists the call', async () => {
+  const root = vscode.workspace.workspaceFolders![0].uri.fsPath;
+  const file = path.join(root, 'src/math.ts');
+  const before = readFileSync(file, 'utf8');
+  const doc = await vscode.workspace.openTextDocument(file);
+  try {
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(doc.uri, doc.positionAt(doc.getText().length), '\nexport const broken: number = "x";\n');
+    await vscode.workspace.applyEdit(edit);
+    await doc.save();
+    const r = (await call('validateChanges', { paths: ['src/math.ts'], run_tests: false })).text;
+    assert.match(r, /## Diagnostics\nnew: 1, fixed: 0, still present: 0/);
+    assert.match(r, /src\/math\.ts:\d+ error \[ts 2322\] Type 'string' is not assignable to type 'number'/);
+    assert.match(r, /Validation: FAIL \(1 new error\)/);
+    const report = (await call('sessionReport', {})).text;
+    assert.match(report, /## Calls[\s\S]*validate_changes/);
+    assert.match(report, /## Files changed by bridge edits/);
+  } finally {
+    writeFileSync(file, before);
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+});
+
 test('list_tests and run_tests (vitest) report the deliberate failure with file:line', async () => {
   const list = await call('listTests', {});
   assert.match(list.text, /vitest \(3 tests\)/);

@@ -57,6 +57,10 @@ export const METHOD_CATEGORY: Readonly<Record<Method, Category>> = {
   listExtensions: 'read',
   listCommands: 'read',
   executeCommand: 'command',
+  understandContext: 'read',
+  analyzeImpact: 'read',
+  validateChanges: 'test',
+  sessionReport: 'read',
 };
 
 /** The MCP tool name Claude sees for each method. */
@@ -99,6 +103,10 @@ export const TOOL_NAME: Readonly<Record<Method, string>> = {
   listExtensions: 'list_extensions',
   listCommands: 'list_commands',
   executeCommand: 'execute_command',
+  understandContext: 'understand_current_context',
+  analyzeImpact: 'analyze_change_impact',
+  validateChanges: 'validate_changes',
+  sessionReport: 'session_report',
 };
 
 function field(params: unknown, name: string): unknown {
@@ -109,6 +117,8 @@ function field(params: unknown, name: string): unknown {
 export function categoryFor(method: Method, params: unknown): Category {
   const base = METHOD_CATEGORY[method];
   if (base === 'edit' && field(params, 'dry_run') === true) return 'read';
+  // validate_changes can also run a VS Code task: that needs the stricter "run" approval.
+  if (method === 'validateChanges' && typeof field(params, 'task') === 'string' && field(params, 'task') !== '') return 'run';
   return base;
 }
 

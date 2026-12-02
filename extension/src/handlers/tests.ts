@@ -441,6 +441,22 @@ function timeoutOf(p: { timeout_ms?: number }): number {
   return Math.max(10_000, Math.min(p.timeout_ms ?? DEFAULT_TIMEOUT_MS, 60 * 60 * 1000));
 }
 
+/**
+ * Test files (and, for C#, test projects) that may be affected by changes to `changedAbs`:
+ * changed test files themselves, JS/Python tests that import them, and every .NET test project
+ * when a C# file changed. Absolute paths.
+ */
+export async function affectedTestFiles(ctx: HandlerContext, changedAbs: string[]): Promise<string[]> {
+  const pyTests = await find(ctx, PY_TEST_GLOB, 2000);
+  const jsTests = [...new Set((await Promise.all(JS_TEST_GLOBS.map((g) => find(ctx, g, 2000)))).flat())];
+  const out = [
+    ...affectedTests(pyTests, changedAbs.filter((f) => /\.pyi?$/.test(f)), ctx.root, diskFs),
+    ...affectedTests(jsTests, changedAbs.filter((f) => JS_EXT.test(f)), ctx.root, diskFs),
+  ];
+  if (changedAbs.some((f) => /\.cs$/i.test(f))) out.push(...(await testProjects(ctx)));
+  return [...new Set(out)];
+}
+
 export function testTimeoutMs(p: { timeout_ms?: number }): number {
   return timeoutOf(p);
 }
