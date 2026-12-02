@@ -23,6 +23,10 @@ The user's VS Code is connected. Its language servers and debugger are available
 | Fix an error | get_code_actions -> apply_code_action | hand-editing first |
 | Run tests | run_tests { paths | names | changed_only } | dotnet test, pytest, vitest, jest, npm test |
 | Why does it misbehave at runtime | debugger (below) | adding print/Console.WriteLine/console.log and rerunning |
+| What is the user looking at ("this", "here", selection) | understand_current_context | asking them to paste code |
+| Before changing a widely used symbol | analyze_change_impact | several grep/find_references calls |
+| Check a change before finishing | validate_changes (new problems vs before + affected tests) | running build and tests by hand |
+| Run a VS Code task / a command the user should see | run_task / run_in_terminal (may need approval in VS Code) | asking the user to run it |
 
 ## Debug instead of printing
 When a bug, crash, wrong value or failing test isn't explained by reading the code, run it under the debugger before editing anything:

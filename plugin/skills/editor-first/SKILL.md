@@ -23,6 +23,14 @@ The `vscode` MCP server (tools named `mcp__plugin_vscode-bridge_vscode__*`) answ
 | Tidy imports / format | `organize_imports`, `format_document` | isort, prettier, black, dotnet format on one file |
 | Run tests | `run_tests` (narrow with `paths`, `names`, or `changed_only: true`) | `pytest`, `dotnet test`, `npx vitest run`, `npx jest`, `node --test`, `npm test` |
 | See which tests exist | `list_tests` | `pytest --collect-only`, `dotnet test --list-tests` |
+| What the user has open or selected ("this", "here") | `understand_current_context` (or the cheaper `get_editor_context`) | asking them to paste it |
+| Members available on an object, or a call's parameters | `get_completions`, `get_signature_help` | guessing an API |
+| Before changing a function/class many places use | `analyze_change_impact` (references, callers, affected tests) | several grep / `find_references` calls |
+| Check your change before you finish | `validate_changes` (new problems compared with before the edit, plus affected tests; add `task` for a build) | running build and tests by hand |
+| Run a VS Code task (build, lint, npm script) | `list_tasks`, then `run_task { name }` | asking the user |
+| Run something the user should watch | `run_in_terminal` (visible terminal, output + exit code) | — |
+| Show the user a file or a diff | `show_in_editor`, `show_diff` | pasting large code into chat |
+| What happened in VS Code meanwhile | `get_recent_events { since }` | asking the user |
 | Find out why code misbehaves at runtime | debugger: `debug_set_breakpoints` → `debug_start` → `debug_get_variables` / `debug_evaluate` / `debug_step` → `debug_stop` | adding print/console.log statements and rerunning |
 
 ## Debugging workflow
@@ -44,4 +52,6 @@ Debug before you edit. If another skill or plan says to "add logging" or "add di
 3. Then run `run_tests` with `changed_only: true` (or the relevant `paths`). It returns counts and only the failures with `file:line`, so jump straight to the failing line. Rerun only the failing tests with `names`.
 4. Use the shell only for building artifacts, running the app, git, package installs, and test runs that need coverage or watch mode.
 5. If a tool says the bridge is not running, fall back to the shell. The hooks then allow shell commands again.
-6. A blocked shell command can be forced by appending `# bridge:allow`. Do this only for genuine plain-text searches or builds that produce output.
+6. Tools that edit files, run tasks or terminal commands, or run VS Code commands may need the user's approval in VS Code. A result starting `APPROVAL_DENIED` means they declined (or nobody answered): do not retry on your own; say what you wanted to do.
+7. Finish substantial work with `validate_changes`, and use `session_report` when the user asks what you did through the bridge.
+8. A blocked shell command can be forced by appending `# bridge:allow`. Do this only for genuine plain-text searches or builds that produce output.

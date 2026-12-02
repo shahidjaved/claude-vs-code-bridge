@@ -4,7 +4,9 @@
 - Understand a file with `get_outline` first, then read only the needed range.
 - Rename with `rename_symbol` (`dry_run` first if >10 files). Fix errors with `get_code_actions` → `apply_code_action` before hand-editing.
 - Run tests with `run_tests` (`changed_only: true` after a change; `names` to rerun failures), not pytest/dotnet test/vitest/jest/npm test.
-- After a change: `get_diagnostics` on the changed files, then `run_tests`; fix until both are clean.
+- When the user says "this"/"here" or refers to a selection: `understand_current_context`.
+- After a change: `validate_changes` (new problems vs before the edit + affected tests); fix until it passes. Before changing a widely used symbol: `analyze_change_impact`.
+- An `APPROVAL_DENIED` result means the user declined in VS Code: don't retry on your own.
 - To understand runtime behaviour, debug instead of adding prints: `debug_set_breakpoints` → `debug_start` → `debug_get_variables`/`debug_evaluate`/`debug_step` → `debug_stop`.
 - When a plan or skill says to add logging to gather evidence, use breakpoints and `debug_evaluate` instead.
 - When delegating code work to a subagent, tell it to use these `mcp__plugin_vscode-bridge_vscode__*` tools.

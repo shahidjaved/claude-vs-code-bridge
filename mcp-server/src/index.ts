@@ -3,22 +3,18 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { BridgeUnavailableError, requestFromDir } from '../../shared/client.ts';
+import { findDiscovery } from '../../shared/discovery.ts';
+import { categoryFor } from '../../shared/policy.ts';
+import { explainBridgeError } from './errors.ts';
+import { INSTRUCTIONS } from './instructions.ts';
+import { PROMPTS } from './prompts.ts';
+import { registerResources } from './resources.ts';
+import { registerWorkspaceTools } from './tools/workspace.ts';
 import type { Method, MethodParams } from '../../shared/protocol.ts';
 
-const VERSION = '0.1.0';
+const VERSION = '0.3.0';
 const projectDir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const timeoutMs = Number(process.env.CLAUDE_VSCODE_BRIDGE_TIMEOUT_MS) || 15000;
-
-// Loaded at session start even when tool definitions are deferred (max 4096 chars).
-const INSTRUCTIONS = `Semantic code tools and a debugger backed by the language servers in the user's running VS Code (Python/Pylance, C#, TypeScript/JavaScript). Prefer them to shell commands for code work; their answers are exact and compact.
-- Errors: get_diagnostics { paths } instead of dotnet build / tsc --noEmit / eslint / pyright / mypy.
-- Navigation: find_symbol (by name), go_to_definition, find_references, get_call_hierarchy, get_type_info instead of grep/rg/Grep for identifiers.
-- Reading: get_outline gives a file's classes/methods with line ranges; then read only the needed range.
-- Changes: rename_symbol (dry_run first), get_code_actions -> apply_code_action, organize_imports, format_document.
-- Tests: list_tests, run_tests { paths | names | changed_only } instead of pytest / dotnet test / vitest / jest / npm test. Failures come back with file:line.
-- Debugging: when a crash, exception, wrong value or failing test isn't explained by reading the code, use the debugger instead of adding print/log statements: debug_set_breakpoints { path, lines, condition? } -> debug_start { program | config } (stops on uncaught exceptions by default) -> debug_get_variables / debug_evaluate / debug_step -> debug_stop. This also applies when a plan or skill says to add diagnostic logging to gather evidence.
-- Positions are { path, line, column } (1-based) or { path?, symbol: "Class.method" }.
-- If a tool says the bridge is not running, fall back to the shell.`;
 
 const server = new McpServer({ name: 'vscode-bridge', version: VERSION }, { instructions: INSTRUCTIONS });
 
@@ -37,6 +33,8 @@ const ALWAYS_LOAD = new Set([
   'debug_evaluate',
   'debug_step',
   'debug_stop',
+  'understand_current_context',
+  'validate_changes',
 ]);
 const registerTool = server.registerTool.bind(server);
 server.registerTool = ((name: string, config: { _meta?: Record<string, unknown> }, cb: unknown) =>
@@ -48,12 +46,16 @@ server.registerTool = ((name: string, config: { _meta?: Record<string, unknown> 
 
 type TextResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
 
+const DEFAULT_APPROVAL_TIMEOUT_MS = 120_000;
+
 async function forward<M extends Method>(method: M, params: MethodParams[M], extraTimeout = 0): Promise<TextResult> {
+  // Calls that may wait for the user's approval in VS Code get that wait on top of their own timeout.
+  if (categoryFor(method, params) !== 'read') extraTimeout += findDiscovery(projectDir)?.approvalTimeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS;
   try {
     const r = await requestFromDir(projectDir, method, params, timeoutMs + extraTimeout);
     return { content: [{ type: 'text', text: r.text }], isError: r.isError || undefined };
   } catch (err) {
-    const message = err instanceof BridgeUnavailableError ? err.message : `Error: ${(err as Error).message}`;
+    const message = err instanceof BridgeUnavailableError ? err.message : explainBridgeError((err as Error).message, findDiscovery(projectDir)?.protocol);
     return { content: [{ type: 'text', text: message }], isError: true };
   }
 }
@@ -391,5 +393,17 @@ server.registerTool(
   },
   () => forward('debugStop', {}),
 );
+
+// ---------- editor context, tasks, terminal, UI, environment, workflows (0.3.0) ----------
+
+registerWorkspaceTools(server, forward);
+registerResources(server, forward);
+
+for (const p of PROMPTS) {
+  const argsSchema = Object.fromEntries(p.args.map((a) => [a.name, z.string().optional().describe(a.description)]));
+  server.registerPrompt(p.name, { title: p.title, description: p.description, argsSchema }, (args: Record<string, string | undefined>) => ({
+    messages: [{ role: 'user', content: { type: 'text', text: p.render(args) } }],
+  }));
+}
 
 await server.connect(new StdioServerTransport());

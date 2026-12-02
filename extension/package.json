@@ -2,7 +2,7 @@
   "name": "claude-vscode-bridge",
   "displayName": "Claude Code Bridge",
   "description": "Lets Claude Code use VS Code's language servers, test runners and debugger: real diagnostics, go-to-definition, references, semantic rename, quick fixes, test results and breakpoints, instead of grep, tsc and print statements.",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "publisher": "local",
   "license": "MIT",
   "icon": "images/icon.png",

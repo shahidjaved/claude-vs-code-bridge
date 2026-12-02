@@ -1,7 +1,7 @@
 {
   "name": "claude-vscode-bridge-root",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "Lets Claude Code use VS Code language servers, diagnostics, navigation and refactoring.",
   "workspaces": [
     "extension",
