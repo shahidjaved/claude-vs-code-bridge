@@ -27,6 +27,13 @@ test('server instructions stay under the 4096-char limit and mention the new ent
   assert.ok(INSTRUCTIONS.length < 4096, `${INSTRUCTIONS.length} chars`);
   assert.match(INSTRUCTIONS, /understand_current_context/);
   assert.match(INSTRUCTIONS, /validate_changes/);
+  assert.doesNotMatch(INSTRUCTIONS, /debug_set_breakpoints|instead of adding print/);
+});
+
+test('always-loaded tools are the editor and code tools, not the debugger', async () => {
+  const { ALWAYS_LOAD } = await import('../mcp-server/src/alwaysLoad.ts');
+  assert.ok(![...ALWAYS_LOAD].some((t) => t.startsWith('debug_')));
+  for (const t of ['get_diagnostics', 'find_symbol', 'understand_current_context', 'analyze_change_impact', 'validate_changes', 'rename_symbol', 'get_code_actions', 'git_changes']) assert.ok(ALWAYS_LOAD.has(t), t);
 });
 
 test('every bridge method is exposed as an MCP tool with its TOOL_NAME', async () => {

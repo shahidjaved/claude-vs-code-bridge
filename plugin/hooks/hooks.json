@@ -1,5 +1,5 @@
 {
-  "description": "Steer Claude to VS Code bridge tools: inject a routing guide at session/subagent start, redirect type-check/test/symbol-search/rename shell commands and Grep, hint at outlines and the debugger, and report errors after each edit.",
+  "description": "Steer Claude to VS Code bridge tools: inject a routing guide at session/subagent start, redirect type-check/test/symbol-search/rename shell commands and Grep, hint at outlines, and report errors after each edit.",
   "hooks": {
     "SessionStart": [
       {
@@ -23,20 +23,9 @@
         ]
       }
     ],
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/session-start.cjs\"",
-            "timeout": 5
-          }
-        ]
-      }
-    ],
     "PreToolUse": [
       {
-        "matcher": "^(Bash|PowerShell|Grep|Read|Edit|MultiEdit)$",
+        "matcher": "^(Bash|PowerShell|Grep|Read)$",
         "hooks": [
           {
             "type": "command",

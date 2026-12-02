@@ -1,6 +1,6 @@
 // PostToolUse / PostToolUseFailure hook.
 // - Edit|Write|MultiEdit: asks the bridge for errors in the edited file and feeds them back.
-// - Bash|PowerShell: when the output shows a stack trace or test failures, suggests the debugger.
+// - Bash|PowerShell: when the output shows a stack trace or test failures, suggests rerunning just the failures.
 // Silent when clean or when the bridge is down.
 import { callBridge, emitContext, findDiscovery, parseHookInput, projectDirOf, readStdin, SessionState } from './bridge-client.ts';
 import { failureAdvice, flattenStrings, SOURCE_EXT } from './guidance.ts';

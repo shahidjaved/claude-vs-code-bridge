@@ -6,6 +6,7 @@ import { BridgeUnavailableError, requestFromDir } from '../../shared/client.ts';
 import { findDiscovery } from '../../shared/discovery.ts';
 import { categoryFor } from '../../shared/policy.ts';
 import { explainBridgeError } from './errors.ts';
+import { ALWAYS_LOAD } from './alwaysLoad.ts';
 import { INSTRUCTIONS } from './instructions.ts';
 import { PROMPTS } from './prompts.ts';
 import { registerResources } from './resources.ts';
@@ -18,24 +19,6 @@ const timeoutMs = Number(process.env.CLAUDE_VSCODE_BRIDGE_TIMEOUT_MS) || 15000;
 
 const server = new McpServer({ name: 'vscode-bridge', version: VERSION }, { instructions: INSTRUCTIONS });
 
-// Tools whose definitions load upfront (Claude Code tool search defers the rest until searched).
-// The everyday tools and the whole debugger loop: deferred tools are effectively invisible.
-const ALWAYS_LOAD = new Set([
-  'get_diagnostics',
-  'find_symbol',
-  'find_references',
-  'go_to_definition',
-  'get_outline',
-  'run_tests',
-  'debug_set_breakpoints',
-  'debug_start',
-  'debug_get_variables',
-  'debug_evaluate',
-  'debug_step',
-  'debug_stop',
-  'understand_current_context',
-  'validate_changes',
-]);
 const registerTool = server.registerTool.bind(server);
 server.registerTool = ((name: string, config: { _meta?: Record<string, unknown> }, cb: unknown) =>
   registerTool(
@@ -60,15 +43,6 @@ async function forward<M extends Method>(method: M, params: MethodParams[M], ext
   }
 }
 
-const DEBUG_HINT =
-  'If a failure is not explained by its message, find the cause with the debugger instead of adding prints: debug_set_breakpoints in the code under test at the suspicious line, debug_start (a launch.json config or the program), then debug_get_variables / debug_evaluate, then debug_stop. Rerun just these tests with run_tests { names }.';
-
-/** Appends the debugger hint when a test run reports failures. */
-function withDebugHint(r: TextResult): TextResult {
-  const text = r.content[0]?.text ?? '';
-  if (!/\b[1-9]\d* failed\b/.test(text)) return r;
-  return { ...r, content: [{ type: 'text', text: `${text}\n\n${DEBUG_HINT}` }] };
-}
 
 // ---------- shared schemas ----------
 
@@ -286,7 +260,7 @@ server.registerTool(
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
-  async (args) => withDebugHint(await forward('runTests', args, (args.timeout_ms ?? TEST_TIMEOUT_DEFAULT) + 20000)),
+  async (args) => forward('runTests', args, (args.timeout_ms ?? TEST_TIMEOUT_DEFAULT) + 20000),
 );
 
 // ---------- debugger (Phase 3) ----------

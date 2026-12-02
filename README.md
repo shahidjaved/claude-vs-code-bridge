@@ -10,7 +10,6 @@ The bridge connects Claude Code to the language servers, test runners and debugg
 | `grep -rn MyClass`, `rg`, `findstr`, `Select-String` | `find_symbol`, `find_references`, `go_to_definition` |
 | `sed -i 's/old/new/'` across files | `rename_symbol` (semantic, every reference) |
 | `pytest`, `dotnet test`, `npx vitest`, `npx jest`, `npm test` | `run_tests` (only the failures, with `file:line`) |
-| adding `print` / `console.log` and rerunning | `debug_*` tools (breakpoints, variables, exceptions) |
 | asking you to paste what you're looking at | `understand_current_context` (active file, selection, errors, git changes) |
 | running the build and tests by hand before finishing | `validate_changes` (new problems since the change began, plus affected tests) |
 
@@ -195,7 +194,7 @@ For plain JavaScript, turn on type checking with `"checkJs": true` in `jsconfig.
 
 You don't call the tools yourself. Ask Claude as usual, and the plugin's skill and hooks steer it to the bridge. Examples:
 
-- *"Why does `checkout()` fail for empty carts?"* Claude uses `find_symbol` and `get_call_hierarchy`, then `debug_set_breakpoints` and `debug_start` to inspect the values.
+- *"Why does `checkout()` fail for empty carts?"* Claude uses `find_symbol`, `get_call_hierarchy` and `run_tests`. Ask it to *debug* it and it uses the debugger tools to inspect the values.
 - *"Rename `UserService` to `AccountService`."* Claude calls `rename_symbol` with `dry_run`, then applies it. Every reference changes and the files are saved.
 - *"Fix the type errors and make sure the tests pass."* Claude loops `get_diagnostics` → `get_code_actions`/edits → `run_tests` with `changed_only`.
 
@@ -356,9 +355,7 @@ There are also five resources Claude can read (or you can attach with `@`): `vsc
 
 MCP tools alone are easy for Claude to overlook: Claude Code defers MCP tool definitions until it searches for them, and much of the work happens in subagents that never see the plugin's skill. So the plugin steers Claude with several hooks. All of them are silent when the bridge isn't running for the folder.
 
-**At session start, subagent start and after compaction** (`SessionStart`, `SubagentStart`): a short routing guide is added to Claude's context. It says which bridge tool replaces which shell habit, and to debug instead of adding print statements. Subagents get the same guide, since they don't see the main conversation's instructions.
-
-**On prompts about runtime problems** (`UserPromptSubmit`): prompts that mention a crash, an exception, failing tests, "doesn't work", "why does …" and similar get a one-line reminder of the debugger workflow.
+**At session start, subagent start and after compaction** (`SessionStart`, `SubagentStart`): a short routing guide is added to Claude's context. It says which bridge tool replaces which shell habit. Subagents get the same guide, since they don't see the main conversation's instructions.
 
 **Before shell commands and Grep** (`Bash`, `PowerShell`, `Grep`): while the bridge is running, these are blocked with a message naming the bridge tool to use instead:
 
@@ -381,12 +378,11 @@ If the bridge isn't running, nothing is blocked. To force a blocked shell comman
 **Hints that don't block**: Claude gets a short tip, but the call goes ahead as usual. The hints add no permission decision, so nothing is auto-approved. Each hint is shown at most a few times per session.
 - a search for several symbols at once (`Foo|Bar`): use `find_symbol` / `find_references`;
 - reading a whole source file (Read without a range, `cat`, `Get-Content`): use `get_outline`, then read only the needed range;
-- an edit that adds `print`, `console.log`, `Console.WriteLine` or similar: use breakpoints instead;
-- shell output with a stack trace, a Python traceback or test failures (`PostToolUse`/`PostToolUseFailure` on `Bash`/`PowerShell`): use the debugger.
+- shell output with a stack trace, a Python traceback or test failures (`PostToolUse`/`PostToolUseFailure` on `Bash`/`PowerShell`): rerun just the failures with `run_tests`.
 
 **After file edits** (`Edit`, `Write`, `MultiEdit`): the hook checks the edited file and, if there are errors, shows them to Claude straight away. It is silent when the file is clean.
 
-**In the MCP server itself**: the server sends Claude Code a short usage summary (MCP `instructions`, loaded at session start). It also marks the everyday tools and the whole debugger loop as always loaded (`_meta["anthropic/alwaysLoad"]`, Claude Code 2.1.285 or later), so their descriptions are in context without a tool search. These are `get_diagnostics`, `find_symbol`, `find_references`, `go_to_definition`, `get_outline`, `run_tests`, `understand_current_context`, `validate_changes` and the `debug_*` tools except `debug_clear_breakpoints` and `debug_wait_for_stop`. The other tools are found through tool search when needed. When `run_tests` reports failures, it also suggests the debugger.
+**In the MCP server itself**: the server sends Claude Code a short usage summary (MCP `instructions`, loaded at session start). It also marks the everyday tools as always loaded (`_meta["anthropic/alwaysLoad"]`, Claude Code 2.1.285 or later), so their descriptions are in context without a tool search. These are the editor and code tools: `get_diagnostics`, `find_symbol`, `find_references`, `go_to_definition`, `get_outline`, `rename_symbol`, `get_code_actions`, `apply_code_action`, `run_tests`, `understand_current_context`, `analyze_change_impact`, `validate_changes`, `git_changes` and `show_in_editor`. The other tools, including the `debug_*` debugger tools, are found through tool search when needed; the hooks don't steer Claude towards the debugger, so it is used when you ask for it.
 
 ---
 

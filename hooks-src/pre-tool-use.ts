@@ -2,12 +2,12 @@
 // - Blocks type-check, test-runner, symbol-search and in-place-rename commands that a VS Code
 //   bridge tool answers better (only while the bridge answers).
 // - Adds non-blocking hints (no permission decision, so nothing is auto-approved) for multi-symbol
-//   searches, whole-file reads of source files, and edits that add print-debugging.
+//   searches and whole-file reads of source files.
 import { emitContext, emitDeny, findDiscovery, isBridgeResponsive, parseHookInput, projectDirOf, readStdin, SessionState } from './bridge-client.ts';
 import { commandTokens, matchCommand } from './commandMatcher.ts';
-import { editAdvice, grepAdvice, readAdvice, shellReadAdvice, type Advice, type GrepInput } from './guidance.ts';
+import { grepAdvice, readAdvice, shellReadAdvice, type Advice, type GrepInput } from './guidance.ts';
 
-const HINT_LIMITS: Record<string, number> = { 'grep-symbols': 5, 'build-diag': 2,'read-whole': 3, 'print-debug': 3 };
+const HINT_LIMITS: Record<string, number> = { 'grep-symbols': 5, 'build-diag': 2, 'read-whole': 3 };
 const PING_MS = 1500;
 
 async function main(): Promise<void> {
@@ -40,8 +40,6 @@ async function main(): Promise<void> {
     }
   } else if (toolName === 'Read') {
     advice = readAdvice(ti);
-  } else if (toolName === 'Edit' || toolName === 'MultiEdit') {
-    advice = editAdvice(ti);
   }
 
   if (!advice || !findDiscovery(dir)) return;

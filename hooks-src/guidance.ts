@@ -11,7 +11,7 @@ export const SOURCE_EXT = /\.(py|pyi|cs|ts|tsx|mts|cts|js|jsx|mjs|cjs)$/i;
 /** Injected at SessionStart / SubagentStart while the bridge is running. Keep well under 10k chars. */
 export const ROUTING_GUIDE = `# VS Code bridge is running for this workspace
 
-The user's VS Code is connected. Its language servers and debugger are available as MCP tools named ${TOOL_PREFIX}<tool>. Use them first for code work in Python, C#, TypeScript and JavaScript; they are semantic, faster and far more compact than shell output. If a tool's schema isn't loaded yet, load it with ToolSearch "select:${T('<tool>')}".
+The user's VS Code is connected. Its language servers, tasks and editor are available as MCP tools named ${TOOL_PREFIX}<tool>. Use them first for code work in Python, C#, TypeScript and JavaScript; they are semantic, faster and far more compact than shell output. If a tool's schema isn't loaded yet, load it with ToolSearch "select:${T('<tool>')}".
 
 | Need | Use | Instead of |
 |---|---|---|
@@ -22,22 +22,16 @@ The user's VS Code is connected. Its language servers and debugger are available
 | Rename | rename_symbol (dry_run first) | sed -i, find-and-replace |
 | Fix an error | get_code_actions -> apply_code_action | hand-editing first |
 | Run tests | run_tests { paths | names | changed_only } | dotnet test, pytest, vitest, jest, npm test |
-| Why does it misbehave at runtime | debugger (below) | adding print/Console.WriteLine/console.log and rerunning |
-| What is the user looking at ("this", "here", selection) | understand_current_context | asking them to paste code |
+| What is the user looking at ("this", "here", selection) | understand_current_context (or get_editor_context) | asking them to paste code |
+| Show the user a place or a change | show_in_editor { path, line } / show_diff | describing where to look |
+| What changed in the working tree | git_changes | git status + git diff --stat |
 | Before changing a widely used symbol | analyze_change_impact | several grep/find_references calls |
 | Check a change before finishing | validate_changes (new problems vs before + affected tests) | running build and tests by hand |
 | Run a VS Code task / a command the user should see | run_task / run_in_terminal (may need approval in VS Code) | asking the user to run it |
 
-## Debug instead of printing
-When a bug, crash, wrong value or failing test isn't explained by reading the code, run it under the debugger before editing anything:
-1. debug_set_breakpoints { path, lines, condition? } at the suspicious line (a condition such as "i == 3" jumps to the interesting case).
-2. debug_start { program } (a .py/.js/.ts file, or a C# .cs/.csproj, built first) or { config: "<launch.json name>" }. It stops on uncaught exceptions by default and returns the exception, location and stack.
-3. debug_get_variables / debug_evaluate to read state; debug_step (over/into/out/continue) to move.
-4. debug_stop when done.
-If a skill or plan tells you to "add logging" or "add diagnostic instrumentation" to gather evidence, gather that evidence with breakpoints and debug_evaluate first; they show the same values without editing code. Add logging only when it is a feature, or when the code can't run under the debugger.
 
 ## Subagents
-When you delegate code work to a subagent, tell it these tools exist (the ${TOOL_PREFIX}* names above) and that it should use them instead of grep, builds and print-debugging.
+When you delegate code work to a subagent, tell it these tools exist (the ${TOOL_PREFIX}* names above) and that it should use them instead of grep and builds.
 
 Use the shell for building artifacts, running the app, git and package installs. Plain-text searches (strings, config keys, docs) are fine with Grep. If a bridge tool says the bridge is not running, fall back to the shell.`;
 
@@ -46,15 +40,6 @@ export const SUBAGENT_GUIDE = ROUTING_GUIDE.replace(/\n## Subagents\n[^\n]*\n/, 
 
 /** Subagent types that have no use for code tools. */
 export const SKIP_SUBAGENTS = new Set(['claude-code-guide', 'statusline-setup', 'web-fetch']);
-
-const DEBUG_PROMPT =
-  /\b(debug(ging)?|bugs?|crash(es|ed|ing)?|exceptions?|stack ?traces?|traceback|throws?|thrown|null ?reference|NRE|segfault|hang(s|ing)?|freez(e|es|ing)|not working|doesn'?t work|isn'?t working|wrong (value|result|output|answer)|unexpected(ly)?|fail(s|ed|ing)?|broken|regression|why (does|do|is|isn'?t|doesn'?t|did|are))\b/i;
-
-export const DEBUG_PROMPT_HINT = `This looks like a runtime problem. The VS Code debugger is available: find the cause with ${T('debug_set_breakpoints')} -> ${T('debug_start')} (breaks on uncaught exceptions by default) -> ${T('debug_get_variables')} / ${T('debug_evaluate')} / ${T('debug_step')} -> ${T('debug_stop')}, instead of adding print/log statements and rerunning. Use ${T('run_tests')} to reproduce test failures and ${T('get_diagnostics')} to check compile errors.`;
-
-export function promptHint(prompt: string): string | undefined {
-  return DEBUG_PROMPT.test(prompt) || /\b[A-Z]\w*(Exception|Error)\b/.test(prompt) ? DEBUG_PROMPT_HINT : undefined;
-}
 
 // ---------- symbol-likeness ----------
 
@@ -203,36 +188,6 @@ export function readAdvice(input: ReadInput): Advice | undefined {
   };
 }
 
-// ---------- Edit adding print-debugging ----------
-
-const DEBUG_PRINT = /\b(Console\.(Write|WriteLine|Error\.WriteLine)|Debug\.(Write|WriteLine|Print)|Trace\.(Write|WriteLine)|console\.(log|debug|error|warn|dir|trace)|print|pprint|ic)\s*\(/g;
-
-function count(text: unknown): number {
-  return typeof text === 'string' ? (text.match(DEBUG_PRINT) ?? []).length : 0;
-}
-
-export interface EditInput {
-  file_path?: unknown;
-  old_string?: unknown;
-  new_string?: unknown;
-  edits?: unknown;
-}
-
-export function editAdvice(input: EditInput): Advice | undefined {
-  const file = typeof input.file_path === 'string' ? input.file_path : '';
-  if (!SOURCE_EXT.test(file)) return undefined;
-  let added = count(input.new_string) - count(input.old_string);
-  if (Array.isArray(input.edits)) {
-    for (const e of input.edits as { old_string?: unknown; new_string?: unknown }[]) added += count(e?.new_string) - count(e?.old_string);
-  }
-  if (added <= 0) return undefined;
-  return {
-    action: 'hint',
-    key: 'print-debug',
-    text: `This edit adds print/log output. If it is there to find out what the code does at runtime, use the debugger instead and leave the code unchanged: ${T('debug_set_breakpoints')} at that line -> ${T('debug_start')} -> ${T('debug_get_variables')} / ${T('debug_evaluate')} -> ${T('debug_stop')}. Remove temporary prints once you're done. Ignore this if the output is a real feature.`,
-  };
-}
-
 // ---------- shell reads of whole source files ----------
 
 /** `cat a.cs`, `type a.cs`, `Get-Content a.cs` without a line range. */
@@ -278,6 +233,6 @@ export function failureAdvice(output: string): Advice | undefined {
   return {
     action: 'hint',
     key: 'runtime-failure',
-    text: `The output shows ${hit[1]}. If the cause isn't obvious from the message, find it with the VS Code debugger rather than adding prints: ${T('debug_set_breakpoints')} at the failing line (or just ${T('debug_start')}, which stops on uncaught exceptions) -> ${T('debug_get_variables')} / ${T('debug_evaluate')} -> ${T('debug_stop')}. Rerun tests with ${T('run_tests')} (names: [...]) to get only the failures with file:line.`,
+    text: `The output shows ${hit[1]}. Rerun just the failing tests with ${T('run_tests')} (names: [...]) to get only the failures with file:line, and check compile errors with ${T('get_diagnostics')}.`,
   };
 }

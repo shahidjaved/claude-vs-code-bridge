@@ -3,11 +3,9 @@ import { test } from 'node:test';
 import { matchCommand, commandTokens } from '../hooks-src/commandMatcher.ts';
 import {
   classifyPattern,
-  editAdvice,
   failureAdvice,
   flattenStrings,
   grepAdvice,
-  promptHint,
   readAdvice,
   ROUTING_GUIDE,
   shellReadAdvice,
@@ -81,16 +79,6 @@ test('shell reads of whole source files get a hint; writes and ranges do not', (
   assert.equal(shellReadAdvice(commandTokens("sed -n 40,80p a.cs")), undefined);
 });
 
-test('editAdvice flags newly added print-debugging only', () => {
-  assert.ok(editAdvice({ file_path: 'a.cs', old_string: 'x = 1;', new_string: 'x = 1;\nConsole.WriteLine($"x={x}");' }));
-  assert.ok(editAdvice({ file_path: 'a.py', old_string: 'y = f(x)', new_string: 'y = f(x)\nprint("y", y)' }));
-  assert.ok(editAdvice({ file_path: 'a.ts', edits: [{ old_string: 'a', new_string: 'a; console.log(a)' }] }));
-  assert.equal(editAdvice({ file_path: 'a.py', old_string: 'print(1)', new_string: 'print(2)' }), undefined);
-  assert.equal(editAdvice({ file_path: 'a.py', old_string: 'x', new_string: 'y' }), undefined);
-  assert.equal(editAdvice({ file_path: 'notes.md', old_string: '', new_string: 'print(x)' }), undefined);
-  assert.equal(editAdvice({ file_path: 'a.py', old_string: 'x', new_string: 'blueprint(x)' }), undefined);
-});
-
 test('failureAdvice recognises tracebacks, .NET and JS stacks, test failures', () => {
   assert.ok(failureAdvice('Traceback (most recent call last):\n  File "a.py", line 3'));
   assert.ok(failureAdvice('Unhandled exception. System.NullReferenceException: x\n   at Foo.Bar() in C:\\a\\Foo.cs:line 12'));
@@ -100,22 +88,24 @@ test('failureAdvice recognises tracebacks, .NET and JS stacks, test failures', (
   assert.equal(failureAdvice('Passed!  - Failed:     0, Passed:    12'), undefined);
 });
 
-test('flattenStrings collects nested output', () => {
-  assert.deepEqual(flattenStrings({ stdout: 'a', stderr: 'b', x: [{ text: 'c' }], n: 1 }), ['a', 'b', 'c']);
+test('failureAdvice points at run_tests and diagnostics, not the debugger', () => {
+  const a = failureAdvice('Failed!  - Failed:     2, Passed:    10');
+  assert.match(a!.text, /run_tests/);
+  assert.doesNotMatch(a!.text, /debug_/);
 });
 
-test('promptHint triggers on runtime-problem prompts only', () => {
-  for (const p of ['why does the worker crash on startup?', 'fix the NullReferenceException in sign-in', 'tests are failing', 'debug the update flow', "the tray icon doesn't work on mac"]) {
-    assert.ok(promptHint(p), p);
-  }
-  for (const p of ['add a settings page', 'rename UserService to AccountService', 'write docs for the installer']) {
-    assert.equal(promptHint(p), undefined, p);
-  }
+test('flattenStrings collects nested output', () => {
+  assert.deepEqual(flattenStrings({ stdout: 'a', stderr: 'b', x: [{ text: 'c' }], n: 1 }), ['a', 'b', 'c']);
 });
 
 test('guides fit the 10k hook limit and subagent guide drops the delegation note', () => {
   assert.ok(ROUTING_GUIDE.length < 9000, String(ROUTING_GUIDE.length));
   assert.match(ROUTING_GUIDE, /## Subagents/);
   assert.doesNotMatch(SUBAGENT_GUIDE, /## Subagents/);
-  assert.match(SUBAGENT_GUIDE, /debug_start/);
+  assert.match(SUBAGENT_GUIDE, /understand_current_context/);
+});
+
+test('the routing guide prioritises editor tools and does not push the debugger', () => {
+  assert.doesNotMatch(ROUTING_GUIDE, /debug_|Debug instead of printing/);
+  for (const t of ['get_editor_context', 'show_in_editor', 'git_changes', 'analyze_change_impact', 'validate_changes']) assert.match(ROUTING_GUIDE, new RegExp(t));
 });

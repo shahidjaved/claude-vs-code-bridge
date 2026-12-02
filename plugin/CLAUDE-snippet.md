@@ -7,7 +7,6 @@
 - When the user says "this"/"here" or refers to a selection: `understand_current_context`.
 - After a change: `validate_changes` (new problems vs before the edit + affected tests); fix until it passes. Before changing a widely used symbol: `analyze_change_impact`.
 - An `APPROVAL_DENIED` result means the user declined in VS Code: don't retry on your own.
-- To understand runtime behaviour, debug instead of adding prints: `debug_set_breakpoints` → `debug_start` → `debug_get_variables`/`debug_evaluate`/`debug_step` → `debug_stop`.
-- When a plan or skill says to add logging to gather evidence, use breakpoints and `debug_evaluate` instead.
+- Show the user a place or a change with `show_in_editor` / `show_diff`; see working-tree changes with `git_changes`.
 - When delegating code work to a subagent, tell it to use these `mcp__plugin_vscode-bridge_vscode__*` tools.
 - Use the shell only for builds that produce artifacts, running the app, git, package installs, and coverage/watch test runs.
